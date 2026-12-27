@@ -30,3 +30,24 @@ Tài liệu này ghi lại các chi tiết kỹ thuật quan trọng, quyết đ
 
 ### 5. Đồng bộ UI trực tiếp (Mounted pages)
 - Vì `App.tsx` giữ các trang ở trạng thái mounted (`hidden`), `SettingsPage.tsx` phát sự kiện `window.dispatchEvent(new Event('settings-changed'))` mỗi khi lưu cài đặt để `VoicePicker`, `TtsPage` và `ClonePage` tự cập nhật danh sách giọng, badge `Offline-only` và khóa tab **Link YouTube** mà không cần reload trang.
+
+---
+
+## Phase 2 — Voice & G2P Lab (`CP-2.1` – `CP-2.4`)
+
+### 1. API `sea-g2p` thực tế (`SEAPipeline`)
+- `sea_g2p.SEAPipeline` **không hỗ trợ gọi trực tiếp dạng callable** (`pipeline(text)` gây `TypeError`).
+- Đúng API: dùng `pipeline.normalizer.normalize(work_text)` để xem chuỗi chuẩn hóa và `pipeline.run(work_text, math_mode=math_mode)` để lấy chuỗi phoneme IPA.
+- Khi bật `math_mode=True`, gọi thêm `sea_g2p.normalize_math_text(work_text)` trước để bắt gọn `MathTextError` và trả cảnh báo thân thiện thay vì crash.
+
+### 2. Từ điển phát âm cá nhân
+- Lưu tại `DATA_DIR/lab/pronunciation_dict.json` gồm `text_overrides` (đổi cách đọc trước G2P) và `phoneme_dict` (ép chuỗi IPA theo từ).
+- Giới hạn an toàn: tối đa `500` mục mỗi loại, khóa `≤ 120` ký tự, giá trị `≤ 200` ký tự, không cho phép ghi ra ngoài `DATA_DIR/lab/`.
+
+### 3. Kiểm soát `seed` và `denoise=False` ở `vieneu_tts.synth_lab()`
+- `V3TurboVieNeuTTS.infer()` không nhận tham số `seed` trực tiếp, do đó `synth_lab()` khóa `_infer_lock` rồi set `random.seed()`, `np.random.seed()` (và `torch.manual_seed` / `cuda.manual_seed_all` nếu `torch` đã nạp) ngay trước khi gọi `m.infer(...)`.
+- Khi thử nghiệm `denoise=False` trên voice profile clone, `synth_lab()` encode trực tiếp ref audio thay vì ghi đè file cache `vieneu_ref.npz` mặc định (vốn được encode với `denoise=True`).
+
+### 4. Waveform peaks & FIFO cache
+- `compute_waveform_peaks()` trích rút gọn `240` điểm biên độ chuẩn hóa `[0.0..1.0]` từ WAV PCM để vẽ SVG mượt mà trên UI không cần tải/decode full buffer trong JavaScript.
+- Audio tạm dưới `CACHE_DIR/lab/` được tự động dọn FIFO giữ tối đa `100` file WAV mới nhất.
