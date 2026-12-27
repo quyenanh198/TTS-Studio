@@ -263,6 +263,91 @@ export const api = {
   labG2p: (body: { text: string; text_overrides?: Record<string, string>; phoneme_dict?: Record<string, string>; math_mode?: boolean; use_saved_dict?: boolean }) =>
     req<G2pResult>('/api/lab/g2p', json(body)),
   labSynth: (body: LabSynthRequest) => req<LabSynthResult>('/api/lab/synth', json(body)),
+
+  // ---- Clone Benchmark Studio (Phase 3) ----
+  benchmarkDefaults: () => req<{ sentences: string[] }>('/api/lab/benchmark/defaults'),
+  listExperiments: () => req<ExperimentListItem[]>('/api/lab/experiments'),
+  createExperiment: (body: CreateExperimentRequest) =>
+    req<{ experiment: ExperimentListItem; job: Job }>('/api/lab/experiments', json(body)),
+  getExperiment: (id: string) => req<ExperimentDetail>(`/api/lab/experiments/${id}`),
+  deleteExperiment: (id: string) => req<{ ok: boolean }>(`/api/lab/experiments/${id}`, { method: 'DELETE' }),
+  setRunMos: (expId: string, runId: string, mosScore: number) =>
+    req<{ ok: boolean; run_id: string; mos_score: number }>(`/api/lab/experiments/${expId}/runs/${runId}/mos`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mos_score: mosScore }),
+    }),
+  exportExperimentUrl: (expId: string, format: 'csv' | 'json') => `/api/lab/experiments/${expId}/export?format=${format}`,
+}
+
+export interface BenchmarkConfig {
+  label: string
+  engine: 'vieneu' | 'f5vi'
+  voice_ref_id: string
+  params: Record<string, unknown>
+}
+
+export interface CreateExperimentRequest {
+  name: string
+  sentences: string[]
+  configs: BenchmarkConfig[]
+  notes?: string
+  compute_wer?: boolean
+  compute_sim?: boolean
+}
+
+export interface ExperimentListItem {
+  id: string
+  name: string
+  sentences: string[]
+  notes: string
+  created_at: string
+  total_runs?: number
+  done_runs?: number
+}
+
+export interface ExperimentRun {
+  id: string
+  experiment_id: string
+  sentence_idx: number
+  sentence_text: string
+  engine: string
+  voice_ref_id: string
+  config_label: string
+  params: Record<string, unknown>
+  audio_path: string | null
+  audio_url: string | null
+  cosine_sim: number | null
+  wer: number | null
+  cer: number | null
+  rtf: number | null
+  duration_sec: number | null
+  clipping_ratio: number | null
+  mos_score: number | null
+  status: string
+  error: string | null
+  created_at: string
+}
+
+export interface ExperimentSummary {
+  key: string
+  config_label: string
+  engine: string
+  voice_ref_id: string
+  params: Record<string, unknown>
+  avg_cosine_sim: number | null
+  avg_wer: number | null
+  avg_cer: number | null
+  avg_rtf: number | null
+  avg_mos: number | null
+  ok_count: number
+  error_count: number
+  total_count: number
+}
+
+export interface ExperimentDetail extends ExperimentListItem {
+  runs: ExperimentRun[]
+  summary: ExperimentSummary[]
 }
 
 export interface PronunciationDict {

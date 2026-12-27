@@ -51,3 +51,22 @@ Tài liệu này ghi lại các chi tiết kỹ thuật quan trọng, quyết đ
 ### 4. Waveform peaks & FIFO cache
 - `compute_waveform_peaks()` trích rút gọn `240` điểm biên độ chuẩn hóa `[0.0..1.0]` từ WAV PCM để vẽ SVG mượt mà trên UI không cần tải/decode full buffer trong JavaScript.
 - Audio tạm dưới `CACHE_DIR/lab/` được tự động dọn FIFO giữ tối đa `100` file WAV mới nhất.
+
+---
+
+## Phase 3 — Clone Benchmark Studio (`CP-3.1` – `CP-3.4`)
+
+### 1. Tái sử dụng `speaker_encoder.onnx` (192-d)
+- `extract_speaker_embedding()` gọi `m._enroll_reference(wav_path, denoise=False, use_ref_codes=False)` (fallback `m.encode_reference`) dưới `vieneu_tts._infer_lock` để trích riêng vector đặc trưng người nói 192 chiều mà không tốn chi phí mã hóa codec `ref_codes`.
+- Trong một benchmark batch, vector embedding của mỗi file audio mẫu gốc (`ref_path`) được cache trong RAM (`ref_emb_cache`) theo phiên job để không encode lặp lại.
+
+### 2. Tính WER/CER bằng Whisper hoàn toàn offline
+- `transcribe_for_wer()` chỉ dùng model Whisper đã tải sẵn (`local_files_only=True`). Nếu máy chưa tải model Whisper nào, hàm trả `None` thay vì tự mở kết nối mạng — đảm bảo tương thích tuyệt đối với chế độ `offline_only`.
+- Khi chuẩn hóa văn bản tiếng Việt để tính Levenshtein WER/CER (`normalize_for_wer()`), các thẻ biểu cảm `[cười]`, `[thở dài]`… được loại bỏ trước để không làm sai lệch điểm lỗi đọc chữ.
+
+### 3. SQLite `PRAGMA foreign_keys = ON` & Cascade delete
+- Bảng `experiment_runs` dùng `REFERENCES experiments(id) ON DELETE CASCADE` và kết nối SQLite bật `PRAGMA foreign_keys = ON` ngay trong `Database.__init__()`.
+- Khi gọi `DELETE /api/lab/experiments/{exp_id}`, backend xóa cả thư mục audio `DATA_DIR/experiments/{exp_id}` (sau khi kiểm tra `is_relative_to()` chống path traversal) lẫn toàn bộ dòng con trong `experiment_runs`.
+
+### 4. Xuất CSV tương thích Microsoft Excel
+- Endpoint `GET /api/lab/experiments/{exp_id}/export?format=csv` tự chèn **UTF-8 BOM (`\ufeff`)** ở đầu file để Excel hiển thị đúng dấu tiếng Việt ngay khi mở trực tiếp.

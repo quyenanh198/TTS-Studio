@@ -37,6 +37,37 @@ CREATE TABLE IF NOT EXISTS voice_profiles (
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS experiments (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    sentences_json TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiment_runs (
+    id TEXT PRIMARY KEY,
+    experiment_id TEXT NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+    sentence_idx INTEGER NOT NULL,
+    sentence_text TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    voice_ref_id TEXT NOT NULL,
+    config_label TEXT NOT NULL DEFAULT '',
+    params_json TEXT NOT NULL DEFAULT '{}',
+    audio_path TEXT,
+    cosine_sim REAL,
+    wer REAL,
+    cer REAL,
+    rtf REAL,
+    duration_sec REAL,
+    clipping_ratio REAL,
+    mos_score INTEGER,
+    status TEXT NOT NULL DEFAULT 'queued',
+    error TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exp_runs_exp ON experiment_runs(experiment_id);
 """
 
 
@@ -51,6 +82,7 @@ class Database:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
+            self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.executescript(_SCHEMA)
 
     # ---- jobs -------------------------------------------------------------
@@ -156,6 +188,93 @@ class Database:
     def delete_profile(self, profile_id: str) -> None:
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM voice_profiles WHERE id=?", (profile_id,))
+
+    # ---- experiments (Phase 3) --------------------------------------------
+    def create_experiment(self, exp_id: str, name: str, sentences: list[str], notes: str = "") -> dict[str, Any]:
+        now = utcnow()
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO experiments(id,name,sentences_json,notes,created_at) VALUES(?,?,?,?,?)",
+                (exp_id, name, json.dumps(sentences, ensure_ascii=False), notes, now),
+            )
+        return {"id": exp_id, "name": name, "sentences": sentences, "notes": notes, "created_at": now}
+
+    def list_experiments(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT e.*, "
+                "  (SELECT COUNT(*) FROM experiment_runs r WHERE r.experiment_id=e.id) AS total_runs, "
+                "  (SELECT COUNT(*) FROM experiment_runs r WHERE r.experiment_id=e.id AND r.status='done') AS done_runs "
+                "FROM experiments e ORDER BY e.created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        out = []
+        for row in rows:
+            d = dict(row)
+            d["sentences"] = json.loads(d.pop("sentences_json") or "[]")
+            out.append(d)
+        return out
+
+    def get_experiment(self, exp_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM experiments WHERE id=?", (exp_id,)).fetchone()
+            if not row:
+                return None
+            runs = self._conn.execute(
+                "SELECT * FROM experiment_runs WHERE experiment_id=? ORDER BY sentence_idx, created_at, id",
+                (exp_id,),
+            ).fetchall()
+        d = dict(row)
+        d["sentences"] = json.loads(d.pop("sentences_json") or "[]")
+        d["runs"] = [self._row_to_exp_run(r) for r in runs]
+        return d
+
+    def delete_experiment(self, exp_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM experiments WHERE id=?", (exp_id,))
+
+    def insert_experiment_run(self, run: dict[str, Any]) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO experiment_runs("
+                "id,experiment_id,sentence_idx,sentence_text,engine,voice_ref_id,config_label,params_json,status,created_at"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run["id"],
+                    run["experiment_id"],
+                    int(run["sentence_idx"]),
+                    run["sentence_text"],
+                    run["engine"],
+                    run["voice_ref_id"],
+                    run.get("config_label", ""),
+                    json.dumps(run.get("params") or {}, ensure_ascii=False),
+                    run.get("status", "queued"),
+                    utcnow(),
+                ),
+            )
+
+    def update_experiment_run(self, run_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        cols = ", ".join(f"{k}=?" for k in fields)
+        with self._lock, self._conn:
+            self._conn.execute(f"UPDATE experiment_runs SET {cols} WHERE id=?", (*fields.values(), run_id))
+
+    def set_run_mos(self, exp_id: str, run_id: str, mos_score: int) -> bool:
+        if not 1 <= int(mos_score) <= 5:
+            raise ValueError("Điểm MOS phải từ 1 đến 5")
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE experiment_runs SET mos_score=? WHERE id=? AND experiment_id=?",
+                (int(mos_score), run_id, exp_id),
+            )
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _row_to_exp_run(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["params"] = json.loads(d.pop("params_json") or "{}")
+        return d
 
 
 db = Database()
