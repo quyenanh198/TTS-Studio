@@ -125,6 +125,24 @@ export interface VieneuStatus {
   message: string
 }
 
+export interface YoutubeStatus {
+  installed: boolean
+  version: string | null
+  ffmpeg: boolean
+  demucs: boolean
+  message: string
+}
+
+export interface YoutubeClipResult {
+  clip_id: string
+  path: string
+  url: string
+  duration: number
+  title: string
+  video_id: string
+  start: number
+}
+
 const BASE = ''
 
 /** Fire-and-forget helper for actions whose only feedback is a toast (open folder, cancel…). */
@@ -220,6 +238,10 @@ export const api = {
   installF5: () => req<Job>('/api/clone/f5/install', { method: 'POST' }),
   vieneuStatus: () => req<VieneuStatus>('/api/clone/vieneu/status'),
   installVieneu: () => req<Job>('/api/clone/vieneu/install', { method: 'POST' }),
+  youtubeStatus: () => req<YoutubeStatus>('/api/clone/youtube/status'),
+  installYtdlp: () => req<Job>('/api/clone/youtube/install', { method: 'POST' }),
+  extractYoutube: (body: { url: string; start?: string | number; duration?: number; separate_vocals?: boolean }) =>
+    req<Job<YoutubeClipResult>>('/api/clone/youtube/extract', json(body)),
   emotions: () => req<{ id: string; label: string }[]>('/api/clone/emotions'),
   addSample: (id: string, fd: FormData) => req<EmotionSample>(`/api/clone/profiles/${id}/samples`, { method: 'POST', body: fd }),
   deleteSample: (id: string, emotion: string) =>
