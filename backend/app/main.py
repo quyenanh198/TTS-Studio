@@ -82,7 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(core.router, prefix="/api")
 
     # Optional feature routers — imported lazily so missing heavy deps don't break startup.
-    for mod_name in ("tts", "inputs", "transcript", "clone", "lab"):
+    for mod_name in ("tts", "inputs", "transcript", "clone", "lab", "datasets"):
         try:
             mod = __import__(f"app.api.{mod_name}", fromlist=["router"])
             app.include_router(mod.router, prefix="/api")

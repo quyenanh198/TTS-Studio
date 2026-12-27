@@ -618,3 +618,34 @@ def synth_lab(
         "seed_used": seed_used,
     }
 
+
+def custom_voices() -> list[dict[str, Any]]:
+    """List merged LoRA custom voices registered under `MODELS_DIR/vieneu_custom/`."""
+    from . import lora_trainer
+
+    out: list[dict[str, Any]] = []
+    for m in lora_trainer.list_custom_models():
+        out.append({
+            "id": f"vieneu_custom:{m['id']}",
+            "name": m.get("name") or m["id"],
+            "provider": "vieneu",
+            "locale": "vi-VN",
+            "lang": "vi",
+            "gender": "unknown",
+            "hot": False,
+            "emoji": "🧪",
+            "description": "LoRA Custom · PyTorch/GPU only",
+            "backend_requirement": "pytorch_gpu_only",
+        })
+    return out
+
+
+def ensure_custom_backend_supported(voice_id: str) -> None:
+    """Raise a clear error when a merged LoRA custom voice is invoked on ONNX CPU."""
+    if voice_id.startswith("vieneu_custom:") and resolve_backend() != "pytorch":
+        raise RuntimeError(
+            "Giọng LoRA custom chỉ hỗ trợ backend PyTorch/GPU "
+            "(chưa nạp trực tiếp vào đồ thị ONNX CPU của SDK VieNeu)."
+        )
+
+

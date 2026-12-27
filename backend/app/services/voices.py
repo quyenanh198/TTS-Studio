@@ -147,7 +147,7 @@ def tiktok_voices() -> list[dict[str, Any]]:
 def vieneu_voices() -> list[dict[str, Any]]:
     from . import vieneu_tts
 
-    return vieneu_tts.preset_voices()
+    return vieneu_tts.preset_voices() + vieneu_tts.custom_voices()
 
 
 _PRIORITY_LANGS = ["vi", "en", "zh", "ja", "ko", "th", "fr", "de", "es", "pt", "ru", "id"]
@@ -179,7 +179,7 @@ def find_voice(voice_id: str) -> dict[str, Any] | None:
 def provider_of(voice_id: str) -> str:
     if voice_id.startswith("clone:"):
         return "clone"
-    if voice_id.startswith("vieneu:"):
+    if voice_id.startswith("vieneu:") or voice_id.startswith("vieneu_custom:"):
         return "vieneu"
     if any(v["id"] == voice_id for v in TIKTOK_VOICES):
         return "tiktok"
