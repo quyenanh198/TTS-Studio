@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cpu, Download, Loader2, Mic, Mic2, Play, Plus, Smile, Square, Trash2, Upload, Users } from 'lucide-react'
-import { api, type CloneStatus, type EmotionSample, type F5Status, type Job, type VoiceProfile } from '../lib/api'
+import { api, type CloneStatus, type EmotionSample, type F5Status, type Job, type VieneuStatus, type VoiceProfile } from '../lib/api'
 import { useJobs, selectJobsByKind } from '../store/jobs'
 import { toastError, toastOk } from '../store/ui'
 import { Alert, Card, EmptyState, Field, LangBadge, PageHeader, ProgressBar, Segmented, VoiceAvatar, fmtBytes } from '../components/ui'
 
 const PREVIEW_LANGS: [string, string][] = [['vi', 'Việt'], ['en', 'English'], ['zh', 'Trung'], ['ja', 'Nhật'], ['ko', 'Hàn'], ['fr', 'Pháp'], ['de', 'Đức'], ['es', 'T. Ban Nha']]
+const VIENEU_PREVIEW_LANGS: [string, string][] = [['vi', 'Tiếng Việt'], ['en', 'English']]
 const EMOTIONS: [string, string][] = [['neutral', 'Kể chuyện'], ['sad', 'Buồn'], ['happy', 'Vui'], ['angry', 'Giận'], ['fear', 'Sợ / hồi hộp'], ['calm', 'Nhẹ nhàng']]
 const emotionLabel = (id: string) => EMOTIONS.find(([e]) => e === id)?.[1] ?? id
 /** Suggested lines to read when recording a sample — F5 needs the exact transcript of the clip. */
@@ -17,27 +18,37 @@ const SCRIPTS: Record<string, string> = {
   fear: 'Có tiếng bước chân sau lưng... tôi nín thở, tim đập thình thịch trong bóng tối.',
   calm: 'Nhẹ nhàng thôi, hít một hơi thật sâu, mọi chuyện rồi sẽ ổn cả, tôi hứa với bạn.',
 }
-type Engine = 'seedvc' | 'f5vi'
+type Engine = 'seedvc' | 'f5vi' | 'vieneu'
 
 export default function ClonePage() {
   const [status, setStatus] = useState<CloneStatus | null>(null)
   const [f5, setF5] = useState<F5Status | null>(null)
+  const [vieneu, setVieneu] = useState<VieneuStatus | null>(null)
   const [profiles, setProfiles] = useState<VoiceProfile[] | null>(null)
   const installJob = useJobs(selectJobsByKind('clone_install'))[0]
   const f5Job = useJobs(selectJobsByKind('f5_install'))[0]
+  const vieneuJob = useJobs(selectJobsByKind('vieneu_install'))[0]
   const installing = !!installJob && (installJob.status === 'running' || installJob.status === 'queued')
   const f5Installing = !!f5Job && (f5Job.status === 'running' || f5Job.status === 'queued')
+  const vieneuInstalling = !!vieneuJob && (vieneuJob.status === 'running' || vieneuJob.status === 'queued')
 
   const refresh = async () => {
-    const [s, f, p] = await Promise.all([api.cloneStatus(), api.f5Status().catch(() => null), api.profiles()])
+    const [s, f, vn, p] = await Promise.all([
+      api.cloneStatus(),
+      api.f5Status().catch(() => null),
+      api.vieneuStatus().catch(() => null),
+      api.profiles(),
+    ])
     setStatus(s)
     setF5(f)
+    setVieneu(vn)
     setProfiles(p)
     window.dispatchEvent(new Event('profiles-changed')) // VoicePicker on the TTS page refreshes its clone list
   }
   useEffect(() => { refresh().catch((e) => toastError(e)) }, [])
   const prevInstall = useRef<string | undefined>(undefined)
   const prevF5 = useRef<string | undefined>(undefined)
+  const prevVieneu = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (prevInstall.current && prevInstall.current !== 'done' && installJob?.status === 'done') refresh().catch(() => undefined)
     prevInstall.current = installJob?.status
@@ -46,10 +57,14 @@ export default function ClonePage() {
     if (prevF5.current && prevF5.current !== 'done' && f5Job?.status === 'done') refresh().catch(() => undefined)
     prevF5.current = f5Job?.status
   }, [f5Job?.status])
+  useEffect(() => {
+    if (prevVieneu.current && prevVieneu.current !== 'done' && vieneuJob?.status === 'done') refresh().catch(() => undefined)
+    prevVieneu.current = vieneuJob?.status
+  }, [vieneuJob?.status])
 
   return (
     <div className="mx-auto max-w-[1440px] p-6">
-      <PageHeader title="Clone giọng" subtitle="Một mẫu giọng 10–25 giây → dùng cho mọi ngôn ngữ (Seed-VC), hoặc giọng Việt có cảm xúc, chạy offline (F5-TTS Việt)" />
+      <PageHeader title="Clone giọng" subtitle="Mẫu 10–25 giây cho mọi ngôn ngữ (Seed-VC), giọng Việt cảm xúc (F5-TTS Việt), hoặc clone nhanh 3–8 giây Việt–Anh 48 kHz (VieNeu-TTS v3 Turbo)" />
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="flex flex-col gap-4">
           <Card title="Engine 1 · Seed-VC (đa ngôn ngữ)" icon={<Cpu size={14} />}>
@@ -93,6 +108,30 @@ export default function ClonePage() {
             ) : <div className="text-sm text-fg-muted">Đang kiểm tra…</div>}
           </Card>
 
+          <Card title="Engine 3 · VieNeu-TTS v3 Turbo (offline, 48 kHz, Việt–Anh)" icon={<Mic2 size={14} />}>
+            {vieneu ? (
+              <>
+                <Alert kind={vieneu.installed && vieneu.models_ready ? 'success' : 'warning'}>{vieneu.message}</Alert>
+                <div className="mt-2 text-xs text-fg-muted">
+                  Model: {vieneu.models_ready ? 'đã tải' : 'chưa tải'} · Backend: <b>{vieneu.backend === 'pytorch' ? 'PyTorch (CUDA)' : `ONNX CPU (${vieneu.precision.toUpperCase()})`}</b>
+                  {vieneu.nvidia.present && (
+                    <> · GPU: {vieneu.nvidia.name ?? 'NVIDIA'}{vieneu.nvidia.cuda_driver ? ` (CUDA ${vieneu.nvidia.cuda_driver})` : ''}{vieneu.configured_backend === 'auto' && vieneu.recommended_backend === 'pytorch' ? ' → tự chọn PyTorch' : ''}</>
+                  )}
+                </div>
+                {!(vieneu.installed && vieneu.models_ready) && (
+                  <button className="btn-primary mt-3" disabled={vieneuInstalling} onClick={() => api.installVieneu().catch((e) => toastError(e))}>
+                    {vieneuInstalling ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Cài đặt VieNeu-TTS v3 Turbo ({vieneu.recommended_backend === 'pytorch' && !vieneu.torch.cuda ? '~2.5–3 GB' : '~600–900 MB'})
+                  </button>
+                )}
+                {vieneuJob && vieneuJob.status !== 'done' && <div className="mt-3"><ProgressBar value={vieneuJob.progress} label={vieneuJob.message} status={vieneuJob.status} /></div>}
+                <div className="subcard mt-3 text-xs leading-relaxed text-fg-muted">
+                  <b className="text-fg">Cách hoạt động.</b> Clone tức thì từ clip 3–8 giây, tự khử nhiễu, không cần lời thoại mẫu hay Whisper. Đồng thời mở khóa 25 giọng preset Việt offline (48 kHz) trong trang Tạo giọng nói.
+                  <br /><b className="text-fg">Lưu ý.</b> {vieneu.license}
+                </div>
+              </>
+            ) : <div className="text-sm text-fg-muted">Đang kiểm tra…</div>}
+          </Card>
+
           <NewProfile onCreated={() => refresh()} />
         </div>
 
@@ -103,7 +142,18 @@ export default function ClonePage() {
             <EmptyState icon={<Mic2 size={20} />} title="Chưa có giọng clone" hint='Tạo profile ở bên trái, sau đó chọn "Giọng clone" trong trang Tạo giọng nói.' />
           )}
           {profiles?.map((p) => (
-            <ProfileCard key={p.id} p={p} installed={p.engine === 'f5vi' ? !!(f5?.installed && f5?.models_ready) : !!status?.installed} onChanged={() => refresh()} />
+            <ProfileCard
+              key={p.id}
+              p={p}
+              installed={
+                p.engine === 'f5vi'
+                  ? !!(f5?.installed && f5?.models_ready)
+                  : p.engine === 'vieneu'
+                    ? !!(vieneu?.installed && vieneu?.models_ready)
+                    : !!status?.installed
+              }
+              onChanged={() => refresh()}
+            />
           ))}
         </div>
       </div>
@@ -181,8 +231,9 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
     setBusy(true)
     try {
       const fd = new FormData()
-      fd.append('name', name.trim()); fd.append('gender', gender); fd.append('language', engine === 'f5vi' ? 'vi' : language)
-      fd.append('engine', engine); fd.append('ref_text', refText.trim()); fd.append('file', file)
+      const langOut = engine === 'f5vi' ? 'vi' : engine === 'vieneu' && language !== 'en' ? 'vi' : language
+      fd.append('name', name.trim()); fd.append('gender', gender); fd.append('language', langOut)
+      fd.append('engine', engine); fd.append('ref_text', engine === 'f5vi' ? refText.trim() : ''); fd.append('file', file)
       await api.createProfile(fd)
       toastOk('Đã tạo voice profile', name.trim())
       setName(''); audio.setFile(null); setRefText(''); onCreated()
@@ -193,7 +244,16 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
     <Card title="Tạo voice profile" icon={<Plus size={14} />}>
       <div className="grid gap-3.5">
         <Field label="Engine">
-          <Segmented ariaLabel="Engine" value={engine} onChange={setEngine} options={[{ value: 'seedvc', label: 'Seed-VC · đa ngôn ngữ' }, { value: 'f5vi', label: 'F5-TTS Việt · cảm xúc' }]} />
+          <Segmented
+            ariaLabel="Engine"
+            value={engine}
+            onChange={setEngine}
+            options={[
+              { value: 'seedvc', label: 'Seed-VC · đa ngôn ngữ' },
+              { value: 'f5vi', label: 'F5-TTS Việt · cảm xúc' },
+              { value: 'vieneu', label: 'VieNeu v3 · offline' },
+            ]}
+          />
         </Field>
         <Field label="Tên giọng"><input className="input" placeholder="vd: Giọng của tôi" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
@@ -203,10 +263,21 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
           <Field label="Ngôn ngữ chính">
             {engine === 'f5vi'
               ? <div className="input flex items-center text-fg-muted">Tiếng Việt</div>
-              : <select className="input" value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Ngôn ngữ chính">{PREVIEW_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
+              : engine === 'vieneu'
+                ? <select className="input" value={language === 'en' ? 'en' : 'vi'} onChange={(e) => setLanguage(e.target.value)} aria-label="Ngôn ngữ chính">{VIENEU_PREVIEW_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                : <select className="input" value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Ngôn ngữ chính">{PREVIEW_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
           </Field>
         </div>
-        <Field label={engine === 'f5vi' ? 'Mẫu giọng kể chuyện (3–12 giây)' : 'Mẫu giọng (10–25 giây)'} help={engine === 'f5vi' ? 'Nói tiếng Việt rõ ràng, giọng trung tính. Mẫu dài sẽ tự cắt còn 12 giây.' : 'Một người nói, không nhạc nền. File dài sẽ tự cắt còn 25 giây đầu.'}>
+        <Field
+          label={engine === 'f5vi' ? 'Mẫu giọng kể chuyện (3–12 giây)' : engine === 'vieneu' ? 'Mẫu giọng (3–8 giây)' : 'Mẫu giọng (10–25 giây)'}
+          help={
+            engine === 'f5vi'
+              ? 'Nói tiếng Việt rõ ràng, giọng trung tính. Mẫu dài sẽ tự cắt còn 12 giây.'
+              : engine === 'vieneu'
+                ? 'Chỉ cần 3–8 giây nói rõ, không cần nhập lời thoại mẫu — tự động khử nhiễu.'
+                : 'Một người nói, không nhạc nền. File dài sẽ tự cắt còn 25 giây đầu.'
+          }
+        >
           {engine === 'f5vi' && (
             <div className="subcard mb-2 text-xs leading-relaxed">
               <span className="text-fg-muted">Bấm Ghi âm và đọc câu này:</span>
@@ -214,7 +285,7 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
               <button className="chip mt-1.5" onClick={() => setRefText(SCRIPTS.neutral)}>Dùng câu này làm lời thoại</button>
             </div>
           )}
-          <AudioInput a={audio} maxSecs={engine === 'f5vi' ? 12 : 25} />
+          <AudioInput a={audio} maxSecs={engine === 'f5vi' ? 12 : engine === 'vieneu' ? 10 : 25} />
         </Field>
         {engine === 'f5vi' && (
           <Field label="Lời thoại trong mẫu (nên nhập chính xác)" help="F5-TTS cần đúng lời của đoạn ghi âm. Nếu tải file của riêng bạn, hãy gõ lại lời; để trống thì app tự nhận dạng bằng Whisper (tải ~460 MB lần đầu, có thể sai vài từ).">
@@ -234,6 +305,7 @@ function ProfileCard({ p, installed, onChanged }: { p: VoiceProfile; installed: 
   const [playing, setPlaying] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const isF5 = p.engine === 'f5vi'
+  const isVieneu = p.engine === 'vieneu'
   const jobFor = (key: string): Job | undefined => previews.find((j) => j.params?.lang === key)
 
   useEffect(() => () => { audioRef.current?.pause(); audioRef.current = null }, [])
@@ -264,7 +336,7 @@ function ProfileCard({ p, installed, onChanged }: { p: VoiceProfile; installed: 
     try { await api.deleteProfile(p.id); toastOk('Đã xóa profile', p.name); onChanged() } catch (e) { toastError(e) }
   }
 
-  const chips: [string, string][] = isF5 ? EMOTIONS.map(([e, l]) => [`emo:${e}`, l]) : PREVIEW_LANGS
+  const chips: [string, string][] = isF5 ? EMOTIONS.map(([e, l]) => [`emo:${e}`, l]) : isVieneu ? VIENEU_PREVIEW_LANGS : PREVIEW_LANGS
   const have = new Set((p.samples ?? []).map((s) => s.emotion))
 
   return (
@@ -276,7 +348,7 @@ function ProfileCard({ p, installed, onChanged }: { p: VoiceProfile; installed: 
             <span className="truncate font-semibold">{p.name}</span>
             <span className="tag tag-muted">{p.gender === 'female' ? 'Nữ' : 'Nam'}</span>
             <LangBadge lang={p.language} />
-            <span className={`tag ${isF5 ? 'tag-primary' : 'tag-muted'}`}>{isF5 ? 'F5-TTS Việt' : 'Seed-VC'}</span>
+            <span className={`tag ${isF5 || isVieneu ? 'tag-primary' : 'tag-muted'}`}>{isF5 ? 'F5-TTS Việt' : isVieneu ? 'VieNeu v3' : 'Seed-VC'}</span>
             <button className="chip ml-auto" onClick={() => play(`/api/system/file?path=${encodeURIComponent(p.ref_path)}`, 'ref')} aria-pressed={playing === 'ref'}>
               {playing === 'ref' ? <Square size={12} /> : <Play size={12} />} Mẫu gốc
             </button>

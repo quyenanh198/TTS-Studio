@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, CheckSquare, ClipboardPaste, Download, FileUp, FolderOpen, Layers, Loader2, Mic2, Play, Settings2, Sparkles, Square as SquareIcon, Trash2, Upload, Wand2 } from 'lucide-react'
-import { api, safeCall, type Book, type Chapter, type SynthesizeRequest, type Voice } from '../lib/api'
+import { api, safeCall, type Book, type Chapter, type SynthesizeRequest, type VieneuStatus, type Voice } from '../lib/api'
 import { useJobs, selectJobsByKind } from '../store/jobs'
 import { useTransfer } from '../store/transfer'
 import { toastError, toastOk } from '../store/ui'
@@ -32,6 +32,7 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
 
   const [voice, setVoice] = useState('vi-VN-HoaiMyNeural')
   const [voiceObj, setVoiceObj] = useState<Voice | null>(null)
+  const [vieneu, setVieneu] = useState<VieneuStatus | null>(null)
   const [rate, setRate] = useState(1.0)
   const [volume, setVolume] = useState(1.0)
   const [keepPitch, setKeepPitch] = useState(true)
@@ -49,6 +50,8 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
 
   const ttsJobs = useJobs(selectJobsByKind('tts'))
   const latest = ttsJobs[0]
+  const vieneuInstallJob = useJobs(selectJobsByKind('vieneu_install'))[0]
+  const vieneuInstalling = !!vieneuInstallJob && (vieneuInstallJob.status === 'running' || vieneuInstallJob.status === 'queued')
   const cancel = useJobs((s) => s.cancel)
   const running = !!latest && (latest.status === 'queued' || latest.status === 'running')
 
@@ -62,7 +65,15 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
 
   useEffect(() => {
     api.settings().then((s) => { setVoice(s.default_voice); setFormat(s.default_format); setRate(s.default_rate); setVolume(s.default_volume); setKeepPitch(s.keep_pitch) }).catch(() => undefined)
+    api.vieneuStatus().then(setVieneu).catch(() => undefined)
   }, [])
+  const prevVieneuJob = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (prevVieneuJob.current && prevVieneuJob.current !== 'done' && vieneuInstallJob?.status === 'done') {
+      api.vieneuStatus().then(setVieneu).catch(() => undefined)
+    }
+    prevVieneuJob.current = vieneuInstallJob?.status
+  }, [vieneuInstallJob?.status])
 
   const isSrtBook = !!book?.chapters.some((c) => c.cues && c.cues.length)
   useEffect(() => {
@@ -231,7 +242,7 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
                 <input type="checkbox" checked={expressive} onChange={(e) => setExpressive(e.target.checked)} /> Biểu cảm theo ngữ cảnh
                 <span className="tag tag-primary">Mới</span>
               </label>
-              <p className="help mt-1">Tự thay đổi ngữ điệu theo câu hỏi, câu cảm thán, lời thoại, từ ngữ cảm xúc (vui/buồn/giận/sợ) và ngắt nghỉ tự nhiên cuối đoạn. Áp dụng cho giọng Edge Neural.</p>
+              <p className="help mt-1">Tự thay đổi ngữ điệu theo câu hỏi, câu cảm thán, lời thoại, từ ngữ cảm xúc (vui/buồn/giận/sợ) và ngắt nghỉ tự nhiên cuối đoạn. Áp dụng đầy đủ cho Edge Neural; VieNeu/F5 giữ ngắt nghỉ tự nhiên giữa các đoạn.</p>
               {expressive && (
                 <div className="mt-2">
                   <Slider label="Mức độ biểu cảm" value={expressiveLevel} min={0.2} max={1} step={0.1} format={(v) => (v < 0.45 ? 'Nhẹ' : v < 0.8 ? 'Vừa' : 'Mạnh')} onChange={setExpressiveLevel} />
@@ -239,9 +250,39 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
               )}
             </div>
             {voiceObj?.provider === 'tiktok' && <div className="mt-3"><Alert kind="warning">Giọng TikTok cần <b>sessionid</b> trong Cài đặt. Văn bản dài được cắt ~280 ký tự/lần.</Alert></div>}
-            {voice.startsWith('clone:') && voiceObj?.engine !== 'f5vi' && <div className="mt-3"><Alert kind="info">Pipeline: Edge TTS đúng ngôn ngữ → chuyển đổi sang giọng clone (cần GPU để nhanh).</Alert></div>}
+            {voice.startsWith('clone:') && voiceObj?.engine !== 'f5vi' && voiceObj?.engine !== 'vieneu' && <div className="mt-3"><Alert kind="info">Pipeline: Edge TTS đúng ngôn ngữ → chuyển đổi sang giọng clone (cần GPU để nhanh).</Alert></div>}
             {voice.startsWith('clone:') && voiceObj?.engine === 'f5vi' && (
               <div className="mt-3"><Alert kind="info">F5-TTS Việt (offline): chỉ tiếng Việt, đọc thẳng bằng giọng clone; cảm xúc từng câu chọn theo <b>bộ mẫu cảm xúc</b> của profile khi bật Biểu cảm. Chậm hơn Edge (~4× thời lượng audio trên GPU 4 GB, CPU rất chậm).</Alert></div>
+            )}
+            {(voice.startsWith('vieneu:') || (voice.startsWith('clone:') && voiceObj?.engine === 'vieneu')) && (
+              <div className="mt-3 flex flex-col gap-2">
+                {vieneu && !(vieneu.installed && vieneu.models_ready) ? (
+                  <Alert kind="warning">
+                    <div className="flex flex-col gap-2">
+                      <span>
+                        Chưa cài đặt VieNeu-TTS v3 Turbo.{' '}
+                        {vieneu.recommended_backend === 'pytorch'
+                          ? `Phát hiện GPU NVIDIA${vieneu.nvidia.name ? ` (${vieneu.nvidia.name})` : ''} → sẽ cài PyTorch (CUDA).`
+                          : 'Chạy ONNX CPU (không cần PyTorch).'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button className="btn-primary btn-sm" disabled={vieneuInstalling} onClick={() => api.installVieneu().catch((e) => toastError(e))}>
+                          {vieneuInstalling ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} Cài đặt VieNeu-TTS v3 Turbo
+                        </button>
+                      </div>
+                      {vieneuInstallJob && vieneuInstallJob.status !== 'done' && (
+                        <ProgressBar value={vieneuInstallJob.progress} label={vieneuInstallJob.message} status={vieneuInstallJob.status} />
+                      )}
+                    </div>
+                  </Alert>
+                ) : (
+                  <Alert kind="info">
+                    VieNeu-TTS v3 Turbo (offline, 48 kHz, Việt–Anh) ·{' '}
+                    <b>{vieneu?.backend === 'pytorch' ? `PyTorch CUDA${vieneu.nvidia.name ? ` (${vieneu.nvidia.name})` : ''}` : `ONNX CPU (${(vieneu?.precision ?? 'fp32').toUpperCase()})`}</b>.{' '}
+                    Hỗ trợ thẻ cảm xúc nội dòng: <code>[cười]</code>, <code>[thở dài]</code>, <code>[hắng giọng]</code>.
+                  </Alert>
+                )}
+              </div>
             )}
           </Card>
 

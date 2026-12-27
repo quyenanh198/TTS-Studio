@@ -65,6 +65,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "asr_device": "auto",
     "vc_device": "auto",
     "vc_steps": 0,  # 0 = auto (25 GPU / 10 CPU); 10 fast … 50 best
+    "vieneu_backend": "auto",  # auto (CUDA PyTorch if NVIDIA, else ONNX CPU) | onnx | pytorch
+    "vieneu_precision": "fp32",  # ONNX/CPU: fp32 | int8 (AVX-VNNI only)
     "concurrency": 2,
     "language_ui": "vi",
 }
@@ -117,6 +119,10 @@ class Settings:
                 raise ValueError("default_format phải là mp3 hoặc wav")
             if k in ("asr_device", "vc_device") and v not in ("auto", "cuda", "cpu", "mps"):
                 raise ValueError(f"{k} phải là auto/cuda/cpu/mps")
+            if k == "vieneu_backend" and v not in ("auto", "onnx", "pytorch"):
+                raise ValueError("vieneu_backend phải là auto/onnx/pytorch")
+            if k == "vieneu_precision" and v not in ("fp32", "int8"):
+                raise ValueError("vieneu_precision phải là fp32 hoặc int8")
             self._data[k] = v
         self.save()
         return dict(self._data)

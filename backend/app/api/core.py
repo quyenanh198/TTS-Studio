@@ -78,6 +78,8 @@ def system_info() -> dict[str, Any]:
             "faster_whisper": _module_available("faster_whisper"),
             "torch": _module_available("torch"),
             "seed_vc": _module_available("seed_vc"),
+            "onnxruntime": _module_available("onnxruntime"),
+            "vieneu": _module_available("vieneu"),
         },
         "logs_dir": str(DATA_DIR / "logs"),
         "session_log": str(errlog.session_log_path()) if errlog.session_log_path() else None,

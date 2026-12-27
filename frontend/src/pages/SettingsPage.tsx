@@ -115,7 +115,7 @@ export default function SettingsPage() {
             <Field label="Giọng mặc định (trang Tạo giọng nói)" className="md:col-span-2">
               <select className="input" value={settings.default_voice} onChange={(e) => set('default_voice', e.target.value)}>
                 {!voices.some((v) => v.id === settings.default_voice) && <option value={settings.default_voice}>{settings.default_voice}</option>}
-                {voices.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.locale} · {v.provider === 'edge' ? 'Edge' : v.provider === 'tiktok' ? 'TikTok' : 'Clone'}</option>)}
+                {voices.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.locale} · {v.provider === 'edge' ? 'Edge' : v.provider === 'vieneu' ? 'VieNeu' : v.provider === 'tiktok' ? 'TikTok' : 'Clone'}</option>)}
               </select>
             </Field>
             <Slider label="Tốc độ mặc định" value={settings.default_rate} min={0.5} max={2} step={0.05} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => set('default_rate', v)} />
@@ -127,6 +127,19 @@ export default function SettingsPage() {
               <select className="input" value={settings.asr_model} onChange={(e) => set('asr_model', e.target.value)}>
                 {models.length === 0 && <option value={settings.asr_model}>{settings.asr_model}</option>}
                 {models.map((m) => <option key={m.name} value={m.name}>{m.name}{m.downloaded ? ' ✓' : ''} — {m.desc}</option>)}
+              </select>
+            </Field>
+            <Field label="VieNeu-TTS v3 Turbo backend">
+              <select className="input" value={settings.vieneu_backend ?? 'auto'} onChange={(e) => set('vieneu_backend', e.target.value as Settings['vieneu_backend'])}>
+                <option value="auto">Tự động (PyTorch CUDA nếu có card NVIDIA, còn lại ONNX CPU)</option>
+                <option value="onnx">ONNX (CPU, không cần PyTorch, không chạy remote code)</option>
+                <option value="pytorch">PyTorch (GPU CUDA — nhanh ~50×, cần PyTorch + transformers)</option>
+              </select>
+            </Field>
+            <Field label="VieNeu-TTS độ chính xác (ONNX CPU)">
+              <select className="input" value={settings.vieneu_precision ?? 'fp32'} onChange={(e) => set('vieneu_precision', e.target.value as Settings['vieneu_precision'])}>
+                <option value="fp32">FP32 — chuẩn, tương thích mọi CPU (mặc định)</option>
+                <option value="int8">INT8 — nhanh hơn ~1.6× (chỉ dùng CPU có AVX-VNNI)</option>
               </select>
             </Field>
             <Field label="Chất lượng clone (bước diffusion)" className="md:col-span-2">
