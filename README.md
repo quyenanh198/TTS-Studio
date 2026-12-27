@@ -1,79 +1,153 @@
 # TTS Studio
 
-Ứng dụng desktop Windows: **Tạo giọng nói (TTS) · Phụ đề/Transcript (ASR) · Clone giọng đa ngôn ngữ**.
-Không cần đăng nhập, không license — chạy hoàn toàn trên máy (chỉ TTS Edge/TikTok cần internet).
+Ứng dụng **Tạo giọng nói (TTS) · Phụ đề/Transcript (ASR) · Clone giọng** ưu tiên tiếng Việt — hỗ trợ cả **Desktop Windows** (`pywebview`) lẫn **Self-host Web / Docker** (macOS, Linux).  
+Không cần đăng nhập, không license — chạy hoàn toàn trên máy (chỉ Edge/TikTok TTS và bước lấy mẫu YouTube cần internet).
 
-## Tính năng
+---
+
+## Tính năng nổi bật
 
 | Mảng | Chi tiết |
 |---|---|
-| Nguồn văn bản | Dán text · TXT/MD · **EPUB · PDF · DOCX** · SRT (đọc theo mốc thời gian) · MOBI/AZW3 (cần Calibre). Tự tách chương (`Chương 1`, `Chapter 2`, `第三章`…), sửa/xóa chương. |
-| Giọng đọc | **Microsoft Edge Neural** 300+ giọng, 20+ ngôn ngữ (miễn phí, không key) · **TikTok** (cần `sessionid`) · **Giọng clone** của bạn |
-| Điều chỉnh | Tốc độ 0.5–2.0x · âm lượng · giữ/đổi cao độ · dịch cao độ ± nửa cung · WAV/MP3 |
-| Xuất | Mỗi chương một file · gộp cả sách · khoảng chương/gộp theo nhóm N · theo dòng SRT (giữ timing) · **SRT tự động** · ZIP · **M4B audiobook có chương** |
-| Transcript | faster-whisper offline (tiny → large-v3-turbo), CPU/GPU, mốc thời gian theo từ, sửa từng dòng, xuất **SRT/VTT/TXT/LRC** (lời bài hát), tách vocal (demucs, tùy chọn), "Gửi sang TTS" |
-| Clone giọng | Mẫu 10–25 s → dùng cho **mọi ngôn ngữ**: Edge TTS đọc đúng ngôn ngữ → **Seed-VC** (zero-shot voice conversion) đổi sang chất giọng mẫu. GPU tự phát hiện, CPU fallback. |
+| **Nguồn văn bản** | Dán text · TXT/MD · **EPUB · PDF · DOCX** · SRT (đọc theo mốc thời gian) · MOBI/AZW3 (cần Calibre). Tự tách chương (`Chương 1`, `Chapter 2`, `第三章`…), sửa/xóa từng chương. |
+| **Giọng đọc** | **VieNeu-TTS v3 Turbo** offline 48 kHz (25 giọng Bắc/Trung/Nam, 10 giọng *Hot*, hỗ trợ thẻ `[cười]` / `[thở dài]` / `[hắng giọng]`) · **Microsoft Edge Neural** (300+ giọng, 20+ ngôn ngữ, miễn phí) · **TikTok** (cần `sessionid`) · **Giọng clone** của bạn. |
+| **Điều chỉnh & biểu cảm** | Tốc độ `0.5–2.0×` · âm lượng · giữ/đổi cao độ · dịch cao độ `±6` nửa cung · biểu cảm theo ngữ cảnh · WAV/MP3. |
+| **Xuất file** | Mỗi chương một file · gộp cả sách · khoảng chương/nhóm `N` · theo dòng SRT (giữ timing) · **SRT tự động** · ZIP · **M4B audiobook có chương**. |
+| **Transcript / ASR** | `faster-whisper` offline (`tiny` → `large-v3-turbo`), CPU/GPU, mốc thời gian theo từ, sửa từng dòng, xuất **SRT / VTT / TXT / LRC**, tách vocal (`demucs`, tùy chọn), *Gửi sang TTS*. |
+| **Clone giọng & lấy mẫu** | 3 engine cài on-demand (**VieNeu-TTS v3 Turbo**, **Seed-VC**, **F5-TTS Việt**). Nhập mẫu bằng **tải file**, **ghi âm micro**, hoặc **dán link Share YouTube** (tự điền mốc `?t=`, cắt đúng 3–30 s, tùy chọn tách nhạc nền `demucs`, nghe thử trước khi tạo profile). |
+
+---
+
+## So sánh nhanh 3 Engine Clone giọng
+
+| Engine | Ngôn ngữ | Độ dài mẫu | Cần lời thoại mẫu? | Phần cứng & backend | Giấy phép model |
+|---|---|---|---|---|---|
+| **VieNeu-TTS v3 Turbo** *(khuyên dùng)* | Việt – Anh (48 kHz) | **3–8 giây** | Không (tự khử nhiễu) | Tự chọn **PyTorch CUDA** nếu có GPU NVIDIA (driver ≥ 11.8, hỗ trợ batch); fallback **ONNX CPU** (`fp32`/`int8`, không cần PyTorch) | **Apache 2.0** (dùng thương mại được) |
+| **Seed-VC** | Đa ngôn ngữ (Edge + VC) | 10–25 giây | Không | PyTorch (CUDA / MPS / CPU fallback) | GPL-3.0 (cài riêng qua pip) |
+| **F5-TTS Việt** | Tiếng Việt (offline) | 3–12 giây | Có (tự nhập hoặc Whisper) | PyTorch (CUDA / MPS / CPU) · hỗ trợ bộ mẫu **6 cảm xúc** | CC-BY-NC-SA-4.0 (phi thương mại) |
+
+> Các engine nặng (`vieneu`, `torch`, `seed-vc`, `f5-tts`, `yt-dlp`) đều được **cài on-demand từ giao diện** để giữ bộ cài gốc nhỏ và tránh lỗi khi chưa cài.
+
+---
 
 ## Kiến trúc
 
-```
-launcher.py            pywebview window (WebView2) + uvicorn trong 1 process
+```text
+launcher.py                 pywebview window (WebView2) + uvicorn trong 1 process
+Dockerfile                  Build frontend + FastAPI backend cho self-host Docker
 backend/app/
-  main.py              FastAPI, mount frontend/dist, router động
-  jobs.py / db.py      job thread-pool + tiến độ qua WebSocket, SQLite (jobs, voice_profiles)
+  main.py                   FastAPI, mount frontend/dist, router động, TrustedHostMiddleware
+  config.py                 Đường dẫn dữ liệu & Settings (JSON) có validation
+  db.py / jobs.py           SQLite (jobs, voice_profiles), thread-pool + tiến độ WebSocket
+  errlog.py                 Nhật ký lỗi theo phiên (logs/errors/session-*.log)
+  api/                      core · tts · inputs · transcript · clone
   services/
-    voices.py          catalog Edge (cache) + TikTok
-    providers.py       edge-tts (word boundary → SRT) · TikTok API
-    tts_engine.py      chunk → synth → concat → effects → export modes/ZIP/M4B
-    parsers.py         TXT/EPUB/PDF/DOCX/SRT → Book{chapters}
-    asr.py             faster-whisper, model manager, GPU libs
-    clone.py           Seed-VC pipeline, voice profiles, preview
-    audio.py/ffmpeg.py ffmpeg wrapper (tự tải build tĩnh vào %LOCALAPPDATA%\TTSStudio\bin)
-frontend/              React + TypeScript + Vite + Tailwind v4 + zustand
+    voices.py               Catalog Edge (cache) + VieNeu (25 giọng) + TikTok
+    providers.py            edge-tts (word boundary → SRT) · TikTok API
+    vieneu_tts.py           VieNeu-TTS v3 Turbo (NVIDIA/PyTorch auto-detect, ONNX fallback, cache .npz)
+    clone.py                Seed-VC pipeline, voice profiles, chuẩn hóa mẫu & preview
+    f5.py                   F5-TTS Việt (bộ mẫu cảm xúc, Whisper fallback)
+    youtube.py              Parse & validate link Share YouTube, cắt mẫu 3–30 s qua yt-dlp + ffmpeg
+    tts_engine.py           chunk → synth (batch GPU / sequential CPU) → concat → effects → export
+    prosody.py / text.py    Biểu cảm theo ngữ cảnh, chuẩn hóa & tách câu
+    parsers.py / srt.py     TXT/EPUB/PDF/DOCX/SRT → Book{chapters} · helper SRT/VTT/LRC
+    asr.py                  faster-whisper, quản lý model, demucs vocal separation
+    audio.py / ffmpeg.py    FFmpeg wrapper (tự tải build tĩnh vào thư mục dữ liệu)
+frontend/                   React 19 + TypeScript + Vite + Tailwind v4 + Zustand
 ```
 
-Dữ liệu người dùng: `%LOCALAPPDATA%\TTSStudio\` (settings.json, studio.sqlite3, models/, output/, voices/, bin/ffmpeg).
+Dữ liệu người dùng mặc định:
+- **Windows:** `%LOCALAPPDATA%\TTSStudio\`
+- **Linux / macOS:** `~/.local/share/TTSStudio/` (ghi đè bằng biến môi trường `TTS_STUDIO_DATA`)
 
-## Chạy phát triển
+Bên trong gồm: `settings.json`, `studio.sqlite3`, `models/`, `output/`, `voices/`, `cache/`, `bin/`, `logs/errors/`.
+
+---
+
+## Cài đặt & chạy phát triển
+
+Yêu cầu: **Python 3.12**, **Node.js 22+**, và **FFmpeg** (có thể cài từ giao diện **Cài đặt → Tải FFmpeg tự động**).
 
 ```bash
-# 1. Python 3.12 venv (uv)
+# 1. Tạo Python 3.12 venv & cài phụ thuộc
 pip install uv
-python -m uv venv --python 3.12 .venv
-python -m uv pip install --python .venv/Scripts/python.exe -e ".[dev]"
+uv venv --python 3.12 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt pytest pytest-asyncio ruff
+# (Linux/macOS thay .venv/Scripts/python.exe bằng .venv/bin/python)
 
-# 2. Frontend
-cd frontend && npm install && npm run build && cd ..
+# 2. Build frontend
+cd frontend && npm ci && npm run build && cd ..
 
-# 3. Chạy desktop
+# 3. Chạy ứng dụng desktop
 .venv/Scripts/python.exe launcher.py
-#    hoặc dev (backend :8765 + Vite :5173 hot reload)
-.venv/Scripts/python.exe launcher.py --dev      # rồi: cd frontend && npm run dev
+
+# Hoặc chạy chế độ dev (backend :8765 + Vite :5173 hot reload)
+.venv/Scripts/python.exe launcher.py --dev
+cd frontend && npm run dev
 ```
 
-Lần đầu vào **Cài đặt → Tải FFmpeg**. Whisper model tải trong trang Transcript. Clone giọng: trang Clone → **Cài đặt** (PyTorch + seed-vc, 2–3 GB; tự chọn CUDA nếu có NVIDIA).
+Lần đầu sử dụng:
+- **FFmpeg:** vào **Cài đặt → Tải FFmpeg tự động**.
+- **VieNeu-TTS v3 Turbo:** vào **Clone giọng → Engine 3** (hoặc chọn giọng `VieNeu` ở trang Tạo giọng nói rồi bấm cài đặt).
+- **Lấy mẫu từ YouTube:** vào **Clone giọng → Tạo voice profile → tab Link YouTube → Cài đặt yt-dlp** (~3 MB).
+- **Transcript:** tải model Whisper ngay trong trang **Transcript**.
 
-## Kiểm thử
+### Self-host bằng Docker
 
 ```bash
-.venv/Scripts/python.exe -m pytest -q
+docker build -t tts-studio .
+docker run -d --name tts-studio \
+  -p 8000:8000 \
+  -v /path/to/models:/models \
+  -v /path/to/output:/output \
+  -e TTS_STUDIO_ALLOWED_HOSTS="*" \
+  tts-studio
 ```
 
-## Đóng gói (portable + installer)
+Truy cập giao diện web tại `http://localhost:8000`.
+
+---
+
+## Kiểm thử & Lint
+
+```bash
+# Backend unit & API tests
+.venv/bin/pytest -q
+
+# Frontend typecheck, build & lint
+cd frontend && npx tsc --noEmit && npm run build && npm run lint
+```
+
+---
+
+## Đóng gói Windows (portable + installer)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1        # → dist\TTSStudio\ (Python nhúng + deps + UI, ~420 MB)
-powershell -ExecutionPolicy Bypass -File scripts\installer.ps1    # → dist\TTSStudio-Setup-1.0.0.exe (~94 MB, cần Inno Setup 6)
+powershell -ExecutionPolicy Bypass -File scripts\installer.ps1    # → dist\TTSStudio-Setup-*.exe (cần Inno Setup 6)
 ```
 
-`dist\TTSStudio\TTS Studio.bat` chạy trực tiếp; `TTS Studio (no console).vbs` chạy ẩn console. Torch/seed-vc và model được tải khi người dùng bấm cài trong app (giữ installer nhỏ).
+- `dist\TTSStudio\TTS Studio.bat` chạy trực tiếp; `TTS Studio (no console).vbs` chạy ẩn console.
+- Installer cài per-user vào `%LOCALAPPDATA%\Programs\TTSStudio` (không cần quyền admin), tạo shortcut Start Menu / Desktop và gỡ qua *Settings → Apps*.
+- Yêu cầu **Windows 10+** và **Microsoft Edge WebView2 Runtime** (app tự kiểm tra và mở trang tải nếu thiếu).
+- Log lỗi theo phiên: `%LOCALAPPDATA%\TTSStudio\logs\errors\session-*.log`.
 
-Installer cài per-user vào `%LOCALAPPDATA%\Programs\TTSStudio` (không cần quyền admin), tạo shortcut Start Menu/Desktop, gỡ qua Settings → Apps. Yêu cầu Windows 10+ và Microsoft Edge WebView2 Runtime (app tự kiểm tra và mở trang tải nếu thiếu). Log chạy: `%LOCALAPPDATA%\TTSStudio\logs\app.log`.
+---
 
-## Ghi chú kỹ thuật
+## Ghi chú kỹ thuật, bảo mật & bản quyền
 
-- Edge TTS: dùng rate/volume/pitch native của dịch vụ (chất lượng tốt hơn xử lý hậu kỳ); word boundary → gộp thành cue phụ đề, gắn lại dấu câu từ văn bản gốc.
-- TikTok/clone: hiệu ứng tốc độ/cao độ qua FFmpeg (`atempo`, `asetrate`), timestamp SRT được scale theo.
-- SRT đầu vào: mỗi dòng phụ đề được đọc riêng rồi ép khớp thời lượng (đệm im lặng / tăng tốc tối đa 1.35x).
-- Seed-VC (GPL-3.0) được cài dưới dạng gói pip riêng khi người dùng chọn — mã nguồn app không nhúng.
-- TikTok TTS là API không chính thức; có thể ngừng hoạt động bất kỳ lúc nào.
+- **VieNeu-TTS v3 Turbo:**
+  - Bộ cài **không kéo `gradio`** (cài các gói runtime lõi rồi `vieneu>=3.9.0 --no-deps`), không chạy `apps/` hay server tunnel của VieNeu.
+  - Không bật `VIENEU_TRUST_REMOTE_CODE` toàn cục; đường **ONNX CPU** không chạy `trust_remote_code`.
+  - Đặc trưng giọng clone được cache tại `voices/<id>/vieneu_ref.npz` và luôn nạp bằng `np.load(..., allow_pickle=False)`.
+  - Ở chế độ `vieneu_backend = "auto"` (mặc định), app tự kiểm tra card NVIDIA qua `nvidia-smi` / `torch.cuda` để ưu tiên cài và chạy **PyTorch CUDA** (`infer_batch` theo lô 16 chunk); nếu chưa có GPU/CUDA thì fallback sang **ONNX CPU** (`fp32`, hoặc `int8` cho CPU có AVX-VNNI).
+  - Các khoảng im lặng giữa chunk raw 48 kHz dùng `sr=48000` để tránh lệch sample rate khi nối bằng FFmpeg.
+- **Lấy mẫu từ YouTube:**
+  - Chặn SSRF chặt: chỉ nhận `http`/`https` thuộc `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtu.be`, `music.youtube.com` (chặn userinfo, port lạ, `file://`), chuẩn hóa mã video 11 ký tự thành `https://www.youtube.com/watch?v=<id>`.
+  - Luôn gọi `yt-dlp` với `--no-playlist`, `--no-exec`, `--socket-timeout 20`, `--retries 2` và dấu `--` trước URL; giới hạn độ dài cắt **3–30 giây** và giữ tối đa 20 clip cache.
+  - **Lưu ý bản quyền:** chỉ nên trích mẫu từ video của chính bạn hoặc nguồn được phép sử dụng.
+- **Xử lý âm thanh & phụ đề:**
+  - Edge TTS dùng `rate` / `volume` / `pitch` native và `WordBoundary` để tạo cue phụ đề gắn lại dấu câu gốc.
+  - VieNeu / TikTok / Seed-VC xử lý tốc độ/cao độ hậu kỳ qua FFmpeg (`atempo`, `asetrate`) và scale timestamp SRT tương ứng.
+  - SRT đầu vào được tổng hợp từng dòng rồi ép khớp thời lượng (đệm im lặng / tăng tốc tối đa `1.35×`).
+- **Giấy phép bên thứ ba:** VieNeu-TTS v3 Turbo (`Apache 2.0`), Seed-VC (`GPL-3.0`, cài riêng qua pip), F5-TTS Việt (`CC-BY-NC-SA-4.0`, chỉ phi thương mại). TikTok TTS là API không chính thức và có thể ngừng hoạt động bất kỳ lúc nào.
