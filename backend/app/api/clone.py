@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import CACHE_DIR
 from ..db import db
 from ..jobs import JobContext, jobs
-from ..services import clone, f5, ffmpeg
+from ..services import clone, f5, ffmpeg, vieneu_tts, voices
 from ..services.text import safe_filename
 
 router = APIRouter()
@@ -59,6 +59,24 @@ def f5_install() -> dict[str, Any]:
     return jobs.submit("f5_install", {"title": "Cài đặt F5-TTS Việt (offline)"}, job)
 
 
+@router.get("/clone/vieneu/status")
+def vieneu_status() -> dict[str, Any]:
+    return vieneu_tts.status()
+
+
+@router.post("/clone/vieneu/install")
+def vieneu_install() -> dict[str, Any]:
+    active = [j for j in jobs.list(kind="vieneu_install", limit=5) if j["status"] in ("queued", "running")]
+    if active:
+        return active[0]
+
+    def job(ctx: JobContext) -> dict[str, Any]:
+        vieneu_tts.install(ctx.progress, should_cancel=lambda: ctx.cancelled)
+        return vieneu_tts.status()
+
+    return jobs.submit("vieneu_install", {"title": "Cài đặt VieNeu-TTS v3 Turbo (offline)"}, job)
+
+
 @router.get("/clone/emotions")
 def emotions() -> list[dict[str, str]]:
     return [{"id": e, "label": lb} for e, lb in f5.EMOTIONS]
@@ -86,8 +104,8 @@ async def create_profile(
     ref_text: str = Form(""),
     file: UploadFile = File(...),
 ) -> dict[str, Any]:
-    if engine not in ("seedvc", "f5vi"):
-        raise HTTPException(422, "engine phải là seedvc hoặc f5vi")
+    if engine not in ("seedvc", "f5vi", "vieneu"):
+        raise HTTPException(422, "engine phải là seedvc, f5vi hoặc vieneu")
     if not ffmpeg.is_available():
         raise HTTPException(409, "FFmpeg chưa được cài (Cài đặt → Tải FFmpeg)")
     ext = Path(file.filename or "ref.wav").suffix.lower() or ".wav"
@@ -105,6 +123,9 @@ async def create_profile(
             except (RuntimeError, ValueError):
                 clone.delete_profile(prof["id"])
                 raise
+            prof = db.get_profile(prof["id"]) or prof
+        elif engine == "vieneu":
+            db.update_profile(prof["id"], engine="vieneu")
             prof = db.get_profile(prof["id"]) or prof
         return _with_samples(prof)
     except (RuntimeError, ValueError) as exc:
@@ -221,6 +242,21 @@ def preview_profile(pid: str, body: PreviewBody) -> dict[str, Any]:
 
         return jobs.submit("clone_preview", {"title": f"Nghe thử {profile['name']} ({emo})", "profile": pid,
                                               "lang": f"emo:{emo}"}, job_f5)
+    if profile.get("engine") == "vieneu":
+        st = vieneu_tts.status()
+        if not (st["installed"] and st["models_ready"]):
+            raise HTTPException(409, "Chưa cài đặt hoặc chưa tải model VieNeu-TTS v3 Turbo")
+        lang = body.lang if body.lang in ("vi", "en") else "vi"
+
+        def job_vieneu(ctx: JobContext) -> dict[str, Any]:
+            out = Path(profile["ref_path"]).parent / f"preview_vieneu_{lang}.wav"
+            ctx.progress(0.2, f"VieNeu-TTS đang đọc mẫu ({lang})…")
+            vieneu_tts.synth_clone(voices.preview_text(lang), profile, out)
+            return {"path": str(out), "url": f"/api/system/file?path={quote(str(out))}", "lang": lang,
+                    "profile": pid}
+
+        return jobs.submit("clone_preview", {"title": f"Nghe thử {profile['name']} ({lang})", "profile": pid,
+                                              "lang": lang}, job_vieneu)
     if not clone.status()["installed"]:
         raise HTTPException(409, "Chưa cài Clone giọng")
 

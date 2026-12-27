@@ -297,3 +297,85 @@ def test_tts_engine_vieneu_per_cue_and_clone_and_preview(tmp_path: Path, monkeyp
     tts_engine.preview("vieneu:hai-dang", "Xin chào", prev)
     assert seen["preset"] == 1 and prev.exists()
 
+
+def test_api_vieneu_status_voices_synthesize_and_settings(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.jobs import jobs
+    from app.main import app
+    from app.services import voices
+
+    client = TestClient(app)
+
+    r = client.get("/api/clone/vieneu/status")
+    assert r.status_code == 200
+    body = r.json()
+    for key in ("installed", "models_ready", "backend", "recommended_backend", "nvidia", "license", "message"):
+        assert key in body
+
+    monkeypatch.setattr(voices, "edge_voices", lambda force=False: [])
+    rv = client.get("/api/voices")
+    assert rv.status_code == 200
+    assert sum(1 for v in rv.json() if v["provider"] == "vieneu") == 25
+
+    monkeypatch.setattr(jobs, "submit", lambda kind, params, fn: {"id": "j-test", "kind": kind, "status": "queued", "params": params})
+    rs = client.post("/api/tts/synthesize", json={
+        "title": "Test",
+        "voice": "vieneu:hai-dang",
+        "chapters": [{"title": "C1", "text": "Xin chào."}],
+    })
+    assert rs.status_code == 200 and rs.json()["kind"] == "tts"
+
+    prev_be = settings.get("vieneu_backend")
+    prev_pr = settings.get("vieneu_precision")
+    try:
+        assert client.put("/api/settings", json={"vieneu_backend": "pytorch", "vieneu_precision": "int8"}).status_code == 200
+        assert client.put("/api/settings", json={"vieneu_backend": "invalid"}).status_code == 422
+        assert client.put("/api/settings", json={"vieneu_precision": "fp16"}).status_code == 422
+    finally:
+        settings.update({"vieneu_backend": prev_be, "vieneu_precision": prev_pr})
+
+
+def test_api_vieneu_profile_create_and_preview(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.db import db
+    from app.jobs import jobs
+    from app.main import app
+    from app.services import ffmpeg
+
+    client = TestClient(app)
+    store: dict[str, dict] = {}
+
+    monkeypatch.setattr(ffmpeg, "is_available", lambda: True)
+    monkeypatch.setattr(clone, "create_profile", lambda name, gender, language, dest, notes, base_voice: (
+        store.__setitem__("pvn", {
+            "id": "pvn", "name": name, "gender": gender, "language": language,
+            "ref_path": str(tmp_path / "ref.wav"), "engine": "seedvc",
+            "base_voice": base_voice, "notes": notes, "created_at": "2026-12-26T00:00:00",
+        }) or store["pvn"]
+    ))
+    monkeypatch.setattr(db, "update_profile", lambda pid, **kw: store[pid].update(kw))
+    monkeypatch.setattr(db, "get_profile", lambda pid: store.get(pid))
+
+    bad = client.post("/api/clone/profiles", data={"name": "Bad", "engine": "bogus"}, files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert bad.status_code == 422
+
+    ok = client.post("/api/clone/profiles", data={"name": "Giọng VN", "engine": "vieneu", "language": "vi"}, files={"file": ("a.wav", b"RIFF", "audio/wav")})
+    assert ok.status_code == 200
+    assert ok.json()["engine"] == "vieneu"
+
+    # Not installed -> 409
+    monkeypatch.setattr(vieneu_tts, "status", lambda: {"installed": False, "models_ready": False})
+    r409 = client.post("/api/clone/profiles/pvn/preview", json={"lang": "en"})
+    assert r409.status_code == 409
+
+    # Installed & ready -> submits clone_preview job
+    monkeypatch.setattr(vieneu_tts, "status", lambda: {"installed": True, "models_ready": True})
+    monkeypatch.setattr(jobs, "submit", lambda kind, params, fn: {"id": "jp", "kind": kind, "status": "queued", "params": params})
+    r200 = client.post("/api/clone/profiles/pvn/preview", json={"lang": "en"})
+    assert r200.status_code == 200
+    assert r200.json()["kind"] == "clone_preview"
+    assert r200.json()["params"]["lang"] == "en"
+
+
