@@ -519,7 +519,7 @@ def synth_batch_preset(texts: list[str], voice_id: str, outs: list[Path]) -> lis
             wavs = m.infer_batch(texts, voice=preset_name)
         else:
             wavs = [m.infer(t, voice=preset_name) for t in texts]
-    return [_write_wav(w, p, SAMPLE_RATE) for w, p in zip(wavs, outs)]
+    return [_write_wav(w, p, SAMPLE_RATE) for w, p in zip(wavs, outs, strict=True)]
 
 
 def synth_batch_clone(texts: list[str], profile: dict[str, Any], outs: list[Path]) -> list[Path]:
@@ -532,4 +532,4 @@ def synth_batch_clone(texts: list[str], profile: dict[str, Any], outs: list[Path
             wavs = m.infer_batch(texts, voice=voice_dict)
         else:
             wavs = [m.infer(t, voice=voice_dict) for t in texts]
-    return [_write_wav(w, p, SAMPLE_RATE) for w, p in zip(wavs, outs)]
+    return [_write_wav(w, p, SAMPLE_RATE) for w, p in zip(wavs, outs, strict=True)]

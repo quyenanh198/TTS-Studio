@@ -372,7 +372,7 @@ def _synth_chapter_vieneu(ctx: JobContext, req: TtsRequest, ch: ChapterIn, ch_di
             prog.tick(len(seg.text), f"[{ch.title}] {i + 1}/{len(segs)}")
 
     offset = 0.0
-    for i, (seg, raw) in enumerate(zip(segs, raw_paths)):
+    for i, (seg, raw) in enumerate(zip(segs, raw_paths, strict=True)):
         dur = ffmpeg.probe_duration(raw)
         cues.append(Cue(start=offset, end=offset + dur, text=seg.text))
         parts.append(raw)
