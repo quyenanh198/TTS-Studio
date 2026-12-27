@@ -15,6 +15,12 @@ export interface Job<R = unknown> {
   updated_at: string
 }
 
+export interface LocalModelInfo {
+  label: string
+  ready: boolean
+  size_mb: number
+}
+
 export interface SystemInfo {
   platform: string
   python: string
@@ -22,6 +28,8 @@ export interface SystemInfo {
   ffmpeg: string | null
   ffprobe: string | null
   gpu: { cuda: boolean; name: string | null; vram_mb: number | null; torch: string | null }
+  offline_only?: boolean
+  local_models?: Record<string, LocalModelInfo>
   logs_dir?: string
   session_log?: string | null
   modules: Record<string, boolean>
@@ -41,6 +49,7 @@ export interface Settings {
   vc_steps: number
   vieneu_backend: 'auto' | 'onnx' | 'pytorch'
   vieneu_precision: 'fp32' | 'int8'
+  offline_only: boolean
   concurrency: number
   language_ui: string
 }

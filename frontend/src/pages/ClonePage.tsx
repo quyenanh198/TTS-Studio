@@ -251,6 +251,7 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
   const file = audio.file
 
   const [source, setSource] = useState<'upload' | 'youtube'>('upload')
+  const [offlineOnly, setOfflineOnly] = useState(false)
   const [ytStatus, setYtStatus] = useState<YoutubeStatus | null>(null)
   const [ytUrl, setYtUrl] = useState('')
   const [ytStart, setYtStart] = useState('0:00')
@@ -267,7 +268,19 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
   const ytExtracting = !!ytExtractJob && (ytExtractJob.status === 'running' || ytExtractJob.status === 'queued')
 
   const refreshYt = () => { api.youtubeStatus().then(setYtStatus).catch(() => undefined) }
-  useEffect(() => { refreshYt() }, [])
+  useEffect(() => {
+    const syncOffline = () => {
+      api.settings().then((s) => {
+        const off = !!s.offline_only
+        setOfflineOnly(off)
+        if (off) setSource('upload')
+      }).catch(() => undefined)
+    }
+    refreshYt()
+    syncOffline()
+    window.addEventListener('settings-changed', syncOffline)
+    return () => window.removeEventListener('settings-changed', syncOffline)
+  }, [])
   useEffect(() => () => { ytAudioRef.current?.pause(); ytAudioRef.current = null }, [])
 
   const prevYtInstall = useRef<string | undefined>(undefined)
@@ -419,16 +432,21 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
           <div className="mb-2.5">
             <Segmented
               ariaLabel="Nguồn mẫu giọng"
-              value={source}
-              onChange={setSource}
+              value={offlineOnly ? 'upload' : source}
+              onChange={(v) => { if (!offlineOnly || v === 'upload') setSource(v) }}
               options={[
                 { value: 'upload', label: 'Tải file / Ghi âm' },
-                { value: 'youtube', label: 'Link YouTube' },
+                { value: 'youtube', label: offlineOnly ? 'Link YouTube (Offline)' : 'Link YouTube' },
               ]}
             />
           </div>
+          {offlineOnly && (
+            <div className="mb-2.5">
+              <Alert kind="info">Đang bật chế độ <b>Offline-only</b> — lấy mẫu từ Link YouTube tạm khóa. Tắt trong Cài đặt nếu cần.</Alert>
+            </div>
+          )}
 
-          {source === 'upload' ? (
+          {(offlineOnly || source === 'upload') ? (
             <>
               {engine === 'f5vi' && (
                 <div className="subcard mb-2 text-xs leading-relaxed">

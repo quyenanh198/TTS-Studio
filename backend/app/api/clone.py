@@ -31,6 +31,10 @@ def clone_status() -> dict[str, Any]:
 
 @router.post("/clone/install")
 def clone_install() -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
     active = [j for j in jobs.list(kind="clone_install", limit=5) if j["status"] in ("queued", "running")]
     if active:
         return active[0]
@@ -49,6 +53,10 @@ def f5_status() -> dict[str, Any]:
 
 @router.post("/clone/f5/install")
 def f5_install() -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
     active = [j for j in jobs.list(kind="f5_install", limit=5) if j["status"] in ("queued", "running")]
     if active:
         return active[0]
@@ -67,6 +75,10 @@ def vieneu_status() -> dict[str, Any]:
 
 @router.post("/clone/vieneu/install")
 def vieneu_install() -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
     active = [j for j in jobs.list(kind="vieneu_install", limit=5) if j["status"] in ("queued", "running")]
     if active:
         return active[0]
@@ -85,6 +97,10 @@ def youtube_status() -> dict[str, Any]:
 
 @router.post("/clone/youtube/install")
 def youtube_install() -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
     active = [j for j in jobs.list(kind="ytdlp_install", limit=5) if j["status"] in ("queued", "running")]
     if active:
         return active[0]
@@ -105,6 +121,10 @@ class YoutubeExtractBody(BaseModel):
 
 @router.post("/clone/youtube/extract")
 def youtube_extract(body: YoutubeExtractBody) -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
     try:
         parsed = youtube.parse_youtube_url(body.url)
         if body.start is not None and str(body.start).strip() != "":

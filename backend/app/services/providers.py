@@ -63,6 +63,10 @@ async def _edge_async(text: str, voice: str, out: Path, rate: float, volume: flo
 
 def synth_edge(text: str, voice: str, out: Path, rate: float = 1.0, volume: float = 1.0,
                pitch_semitones: float = 0.0, retries: int = 4) -> SynthResult:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise ProviderError(OFFLINE_ERROR_MSG)
     last: Exception | None = None
     for attempt in range(retries):
         try:
@@ -97,6 +101,10 @@ _TIKTOK_ERR = {
 
 
 def synth_tiktok(text: str, voice: str, out: Path, session_id: str, retries: int = 3) -> SynthResult:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise ProviderError(OFFLINE_ERROR_MSG)
     if not session_id:
         raise ProviderError(_TIKTOK_ERR[5])
     text = text.replace("+", "plus").replace("&", "and").strip()

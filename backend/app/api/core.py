@@ -65,8 +65,43 @@ def _module_available(name: str) -> bool:
         return False
 
 
+def _dir_size_mb(p: Path) -> float:
+    if not p.exists():
+        return 0.0
+    total = 0
+    for f in p.rglob("*"):
+        try:
+            if f.is_file():
+                total += f.stat().st_size
+        except OSError:
+            pass
+    return round(total / (1024 * 1024), 1)
+
+
+def local_models_inventory() -> dict[str, dict[str, Any]]:
+    from ..config import MODELS_DIR
+    from ..services import asr, clone, f5, vieneu_tts
+
+    vieneu_dir = MODELS_DIR / "vieneu"
+    f5_dir = MODELS_DIR / "f5vi"
+    whisper_dir = MODELS_DIR / "whisper"
+    seedvc_ready = bool(clone.status().get("models_ready"))
+    whisper_ready = any(asr.is_downloaded(m["name"]) for m in asr.MODELS)
+    ff = ffmpeg.ffmpeg_path()
+    ff_mb = round(Path(ff).stat().st_size / (1024 * 1024), 1) if ff and Path(ff).is_file() else 0.0
+    return {
+        "vieneu": {"label": "VieNeu-TTS v3 Turbo", "ready": vieneu_tts.models_ready(), "size_mb": _dir_size_mb(vieneu_dir)},
+        "whisper": {"label": "Faster-Whisper (ASR)", "ready": whisper_ready, "size_mb": _dir_size_mb(whisper_dir)},
+        "f5": {"label": "F5-TTS Việt", "ready": bool(f5.status().get("models_ready")), "size_mb": _dir_size_mb(f5_dir)},
+        "seedvc": {"label": "Seed-VC", "ready": seedvc_ready, "size_mb": _dir_size_mb(MODELS_DIR / "seedvc")},
+        "ffmpeg": {"label": "FFmpeg", "ready": ffmpeg.is_available(), "size_mb": ff_mb},
+    }
+
+
 @router.get("/system")
 def system_info() -> dict[str, Any]:
+    from ..config import is_offline_only
+
     return {
         "platform": platform.platform(),
         "python": sys.version.split()[0],
@@ -74,6 +109,8 @@ def system_info() -> dict[str, Any]:
         "ffmpeg": ffmpeg.ffmpeg_path(),
         "ffprobe": ffmpeg.ffprobe_path(),
         "gpu": gpu_info(),
+        "offline_only": is_offline_only(),
+        "local_models": local_models_inventory(),
         "modules": {
             "faster_whisper": _module_available("faster_whisper"),
             "torch": _module_available("torch"),
@@ -103,8 +140,12 @@ def client_error(body: ClientError) -> dict[str, bool]:
 
 @router.post("/system/ffmpeg/install")
 def install_ffmpeg() -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
     if ffmpeg.is_available():
         return {"already": True, "path": ffmpeg.ffmpeg_path()}
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
 
     def job(ctx: JobContext) -> dict[str, Any]:
         path = ffmpeg.download(progress=ctx.progress, should_cancel=lambda: ctx.cancelled)
@@ -160,6 +201,8 @@ def get_settings() -> dict[str, Any]:
 
 @router.put("/settings")
 def put_settings(body: dict[str, Any]) -> dict[str, Any]:
+    from ..services import voices
+
     body = dict(body)
     if body.get("tiktok_session_id") == _TIKTOK_MASK:
         body.pop("tiktok_session_id")  # unchanged masked value → keep stored secret
@@ -173,6 +216,11 @@ def put_settings(body: dict[str, Any]) -> dict[str, Any]:
         except OSError as exc:
             raise HTTPException(422, f"Không tạo được thư mục: {exc}") from exc
         body["output_dir"] = str(p.resolve())
+    will_be_offline = bool(body.get("offline_only", settings.get("offline_only", False)))
+    if will_be_offline:
+        cur_default = str(body.get("default_voice", settings.get("default_voice", "")))
+        if voices.provider_of(cur_default) in ("edge", "tiktok"):
+            body["default_voice"] = "vieneu:ngoc-huyen"
     try:
         settings.update(body)
     except ValueError as exc:

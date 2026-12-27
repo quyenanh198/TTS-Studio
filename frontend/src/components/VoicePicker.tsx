@@ -38,12 +38,17 @@ export default function VoicePicker({ value, onChange, compact = false }: { valu
   const listRef = useRef<HTMLDivElement>(null)
 
   const [profilesLoaded, setProfilesLoaded] = useState(false)
+  const [offlineOnly, setOfflineOnly] = useState(false)
   const loadProfiles = useCallback(() => {
     api.profiles().then((p) => { setProfiles(p); setProfilesLoaded(true) }).catch(() => setProfiles([]))
   }, [])
   const load = useCallback(() => {
     setLoadErr(false)
     setVoices(null)
+    api.settings().then((s) => {
+      setOfflineOnly(!!s.offline_only)
+      if (s.offline_only) setProvider((p) => (p === 'edge' || p === 'tiktok' ? 'all' : p))
+    }).catch(() => undefined)
     api.voices().then(setVoices).catch((e) => { setVoices([]); setLoadErr(true); toastError(e, 'Không tải được danh sách giọng') })
     loadProfiles()
   }, [loadProfiles])
@@ -55,9 +60,14 @@ export default function VoicePicker({ value, onChange, compact = false }: { valu
   // `clone:<id>` can't be submitted ("Voice profile không tồn tại").
   useEffect(() => {
     window.addEventListener('profiles-changed', loadProfiles)
+    window.addEventListener('settings-changed', load)
     window.addEventListener('focus', loadProfiles)
-    return () => { window.removeEventListener('profiles-changed', loadProfiles); window.removeEventListener('focus', loadProfiles) }
-  }, [loadProfiles])
+    return () => {
+      window.removeEventListener('profiles-changed', loadProfiles)
+      window.removeEventListener('settings-changed', load)
+      window.removeEventListener('focus', loadProfiles)
+    }
+  }, [loadProfiles, load])
 
   const all: Voice[] = useMemo(() => {
     const cloneVoices: Voice[] = profiles.map((p) => ({ id: `clone:${p.id}`, name: p.name, provider: 'clone', locale: p.language, lang: p.language, gender: p.gender, hot: false, engine: p.engine }))
@@ -154,7 +164,7 @@ export default function VoicePicker({ value, onChange, compact = false }: { valu
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lọc theo nguồn">
-          {PROVIDER_CHIPS.map((c) => (
+          {PROVIDER_CHIPS.filter((c) => !offlineOnly || (c.id !== 'edge' && c.id !== 'tiktok')).map((c) => (
             <button key={c.id} className={`chip ${provider === c.id ? 'chip-active' : ''}`} aria-pressed={provider === c.id} onClick={() => setProvider(c.id)}>{c.label}</button>
           ))}
         </div>
