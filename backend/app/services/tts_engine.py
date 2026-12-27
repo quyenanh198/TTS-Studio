@@ -12,7 +12,7 @@ from typing import Any
 
 from ..config import settings
 from ..jobs import JobContext
-from . import audio, f5, ffmpeg, prosody, providers, srt as srtlib, text as textlib, voices
+from . import audio, f5, ffmpeg, prosody, providers, srt as srtlib, text as textlib, vieneu_tts, voices
 from .srt import Cue, Word
 
 log = logging.getLogger(__name__)
@@ -154,6 +154,8 @@ def synth_chapter(ctx: JobContext, req: TtsRequest, ch: ChapterIn, work: Path, i
 
     if clone_profile and clone_profile.get("engine") == "f5vi":
         return _synth_chapter_f5(ctx, req, ch, ch_dir, idx, prog, clone_profile)
+    if (clone_profile and clone_profile.get("engine") == "vieneu") or (not clone_profile and provider == "vieneu"):
+        return _synth_chapter_vieneu(ctx, req, ch, ch_dir, idx, prog, clone_profile)
 
     # ---- SRT-timed chapter (per_cue): synth each cue, fit to its slot ---------------
     if ch.cues and req.export_mode == "per_cue":
@@ -295,6 +297,110 @@ def _synth_chapter_f5(ctx: JobContext, req: TtsRequest, ch: ChapterIn, ch_dir: P
     return ChapterOut(title=ch.title, wav=wav, cues=srtlib.renumber(cues), duration=audio.duration(wav), index=idx)
 
 
+_VIENEU_BATCH_SIZE = 16
+
+
+def _synth_chapter_vieneu(ctx: JobContext, req: TtsRequest, ch: ChapterIn, ch_dir: Path, idx: int,
+                          prog: Progress, profile: dict[str, Any] | None) -> ChapterOut:
+    """Offline 48 kHz Vietnamese/English TTS (VieNeu-TTS v3 Turbo).
+
+    Uses batched inference on PyTorch CUDA and sequential inference on ONNX CPU for responsive
+    progress/cancellation. Raw VieNeu WAVs are 48 kHz, so inter-chunk silence gaps use sr=48000;
+    per_cue fitted WAVs are 24 kHz (default audio.make_silence).
+    """
+    parts: list[Path] = []
+    cues: list[Cue] = []
+
+    if ch.cues and req.export_mode == "per_cue":
+        t = 0.0
+        for i, cue in enumerate(ch.cues):
+            ctx.check_cancelled()
+            raw = ch_dir / f"cue{i:05d}.wav"
+            if profile:
+                vieneu_tts.synth_clone(cue.text, profile, raw)
+            else:
+                vieneu_tts.synth_preset(cue.text, req.voice, raw)
+            fitted = ch_dir / f"cuef{i:05d}.wav"
+            audio.fit_to_duration(raw, fitted, max(0.2, cue.end - cue.start))
+            gap = cue.start - t
+            if gap > 0.02:
+                sil = ch_dir / f"sil{i:05d}.wav"
+                audio.make_silence(sil, gap)
+                parts.append(sil)
+            parts.append(fitted)
+            t = cue.end
+            prog.tick(max(1, len(cue.text)), f"[{ch.title}] cue {i + 1}/{len(ch.cues)}")
+        wav = ch_dir / "chapter.wav"
+        audio.concat(parts, wav)
+        return ChapterOut(title=ch.title, wav=wav, cues=list(ch.cues), duration=audio.duration(wav), index=idx)
+
+    normalized = textlib.normalize(ch.text)
+    if req.expressive:
+        segs = prosody.group(
+            prosody.plan(textlib.split_paragraphs(normalized), req.expressive_level),
+            vieneu_tts.MAX_CHUNK_CHARS,
+        )
+    else:
+        segs = [
+            prosody.Segment(c)
+            for c in textlib.chunk_sentences(textlib.split_sentences(normalized), vieneu_tts.MAX_CHUNK_CHARS)
+        ]
+    if not segs:
+        raise RuntimeError(f"Chương '{ch.title}' không có nội dung")
+
+    raw_paths = [ch_dir / f"v{i:05d}.wav" for i in range(len(segs))]
+    use_batch = vieneu_tts.resolve_backend() == "pytorch" and len(segs) > 1
+    if use_batch:
+        for start in range(0, len(segs), _VIENEU_BATCH_SIZE):
+            ctx.check_cancelled()
+            end = min(len(segs), start + _VIENEU_BATCH_SIZE)
+            texts = [s.text for s in segs[start:end]]
+            outs = raw_paths[start:end]
+            if profile:
+                vieneu_tts.synth_batch_clone(texts, profile, outs)
+            else:
+                vieneu_tts.synth_batch_preset(texts, req.voice, outs)
+            for j in range(start, end):
+                prog.tick(len(segs[j].text), f"[{ch.title}] {j + 1}/{len(segs)}")
+    else:
+        for i, seg in enumerate(segs):
+            ctx.check_cancelled()
+            if profile:
+                vieneu_tts.synth_clone(seg.text, profile, raw_paths[i])
+            else:
+                vieneu_tts.synth_preset(seg.text, req.voice, raw_paths[i])
+            prog.tick(len(seg.text), f"[{ch.title}] {i + 1}/{len(segs)}")
+
+    offset = 0.0
+    for i, (seg, raw) in enumerate(zip(segs, raw_paths)):
+        dur = ffmpeg.probe_duration(raw)
+        cues.append(Cue(start=offset, end=offset + dur, text=seg.text))
+        parts.append(raw)
+        offset += dur
+        if req.expressive and seg.pause_after > 0.05:
+            sil = ch_dir / f"vp{i:05d}.wav"
+            audio.make_silence(sil, seg.pause_after, sr=vieneu_tts.SAMPLE_RATE)
+            parts.append(sil)
+            offset += seg.pause_after
+
+    wav_raw = ch_dir / "chapter_raw.wav"
+    audio.concat(parts, wav_raw)
+    wav = wav_raw
+    if abs(req.rate - 1.0) > 1e-3 or abs(req.volume - 1.0) > 1e-3 or abs(req.pitch) > 1e-3:
+        wav = ch_dir / "chapter_fx.wav"
+        audio.apply_effects(
+            wav_raw,
+            wav,
+            rate=req.rate,
+            volume=req.volume,
+            keep_pitch=req.keep_pitch,
+            pitch_semitones=req.pitch,
+        )
+        if abs(req.rate - 1.0) > 1e-3:
+            cues = srtlib.scale(cues, 1.0 / req.rate)
+    return ChapterOut(title=ch.title, wav=wav, cues=srtlib.renumber(cues), duration=audio.duration(wav), index=idx)
+
+
 def _clone_convert(src: Path, profile: dict[str, Any], out: Path) -> Path:
     from . import clone  # lazy: heavy deps
 
@@ -427,6 +533,14 @@ def preview(voice: str, text: str | None, out: Path) -> Path:
     if not text:
         v = voices.find_voice(voice)
         text = voices.preview_text(v["lang"] if v else "en")
+    if provider == "vieneu":
+        wav = out.with_suffix(".raw.wav")
+        try:
+            vieneu_tts.synth_preset(text[:vieneu_tts.MAX_CHUNK_CHARS], voice, wav)
+            audio.encode(wav, out)
+        finally:
+            wav.unlink(missing_ok=True)
+        return out
     raw = out.with_suffix(".raw.mp3")
     if provider == "tiktok":
         providers.synth_tiktok(text[:textlib.TIKTOK_MAX_CHARS], voice, raw, settings.get("tiktok_session_id", ""))

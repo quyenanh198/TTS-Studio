@@ -140,15 +140,22 @@ def tiktok_voices() -> list[dict[str, Any]]:
     return [_to_voice(v, "tiktok") for v in TIKTOK_VOICES]
 
 
+def vieneu_voices() -> list[dict[str, Any]]:
+    from . import vieneu_tts
+
+    return vieneu_tts.preset_voices()
+
+
 _PRIORITY_LANGS = ["vi", "en", "zh", "ja", "ko", "th", "fr", "de", "es", "pt", "ru", "id"]
 
 
 def all_voices(force: bool = False) -> list[dict[str, Any]]:
-    voices = edge_voices(force) + tiktok_voices()
+    voices = edge_voices(force) + vieneu_voices() + tiktok_voices()
 
     def key(v: dict[str, Any]) -> tuple:
         lang_rank = _PRIORITY_LANGS.index(v["lang"]) if v["lang"] in _PRIORITY_LANGS else 99
-        return (lang_rank, not v["hot"], v["locale"], v["provider"] != "edge", v["name"])
+        prov_rank = {"edge": 0, "vieneu": 1, "tiktok": 2}.get(v["provider"], 9)
+        return (lang_rank, not v["hot"], v["locale"], prov_rank, v["name"])
 
     return sorted(voices, key=key)
 
@@ -163,6 +170,8 @@ def find_voice(voice_id: str) -> dict[str, Any] | None:
 def provider_of(voice_id: str) -> str:
     if voice_id.startswith("clone:"):
         return "clone"
+    if voice_id.startswith("vieneu:"):
+        return "vieneu"
     if any(v["id"] == voice_id for v in TIKTOK_VOICES):
         return "tiktok"
     return "edge"

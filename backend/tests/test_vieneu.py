@@ -194,3 +194,106 @@ def test_get_pytorch_missing_cuda_or_deps_raises_clear_error(monkeypatch):
     monkeypatch.setattr(vieneu_tts, "pytorch_deps_installed", lambda: False)
     with pytest.raises(RuntimeError, match="PyTorch"):
         vieneu_tts._get(backend="pytorch")
+
+
+def test_voices_includes_vieneu_catalog(monkeypatch):
+    from app.services import voices
+
+    monkeypatch.setattr(voices, "edge_voices", lambda force=False: [])
+    assert voices.provider_of("vieneu:hai-dang") == "vieneu"
+    cat = voices.all_voices()
+    vn = [v for v in cat if v["provider"] == "vieneu"]
+    assert len(vn) == 25
+    assert voices.find_voice("vieneu:hai-dang")["name"] == "Hải Đăng"
+
+
+def test_tts_engine_vieneu_plain_rate_and_batch(tmp_path: Path, monkeypatch):
+    from app.jobs import JobContext
+    from app.services import audio, ffmpeg, srt as srtlib, tts_engine
+
+    called = {"batch": [], "silence_sr": [], "effects": [], "concat": 0}
+
+    def fake_batch_preset(texts, voice_id, outs):
+        called["batch"].append((list(texts), voice_id))
+        for p in outs:
+            p.write_bytes(b"wav")
+        return outs
+
+    def fake_silence(out, seconds, sr=24000):
+        called["silence_sr"].append(sr)
+        out.write_bytes(b"sil")
+        return out
+
+    def fake_concat(inputs, out, gap_ms=0):
+        called["concat"] += 1
+        out.write_bytes(b"cat")
+        return out
+
+    def fake_effects(src, out, **kw):
+        called["effects"].append(kw)
+        out.write_bytes(b"fx")
+        return out
+
+    monkeypatch.setattr(vieneu_tts, "resolve_backend", lambda *a, **k: "pytorch")
+    monkeypatch.setattr(vieneu_tts, "synth_batch_preset", fake_batch_preset)
+    monkeypatch.setattr(audio, "make_silence", fake_silence)
+    monkeypatch.setattr(audio, "concat", fake_concat)
+    monkeypatch.setattr(audio, "apply_effects", fake_effects)
+    monkeypatch.setattr(audio, "duration", lambda p: 2.0)
+    monkeypatch.setattr(ffmpeg, "probe_duration", lambda p: 1.5)
+
+    ctx = JobContext(id="j1", kind="tts", params={}, _manager=SimpleNamespace(_update=lambda *a, **k: None))
+    req = tts_engine.TtsRequest(
+        title="Test",
+        chapters=[tts_engine.ChapterIn(title="C1", text="Câu một.\n\nCâu hai.")],
+        voice="vieneu:hai-dang",
+        rate=1.25,
+        expressive=True,
+        expressive_level=0.7,
+    )
+    prog = tts_engine.Progress(ctx, 100)
+    out = tts_engine.synth_chapter(ctx, req, req.chapters[0], tmp_path, 1, prog)
+
+    assert len(called["batch"]) == 1
+    assert called["batch"][0][1] == "vieneu:hai-dang"
+    assert len(called["batch"][0][0]) == 2
+    assert called["silence_sr"] and all(sr == 48000 for sr in called["silence_sr"])
+    assert called["effects"] and called["effects"][0]["rate"] == 1.25
+    # first cue started at 0.0 and ended at 1.5 raw -> scaled by 1/1.25 = 1.2
+    assert abs(out.cues[0].end - 1.2) < 1e-3
+    assert isinstance(out.cues[0], srtlib.Cue)
+
+
+def test_tts_engine_vieneu_per_cue_and_clone_and_preview(tmp_path: Path, monkeypatch):
+    from app.db import db
+    from app.jobs import JobContext
+    from app.services import audio, ffmpeg, srt as srtlib, tts_engine
+
+    seen = {"clone": 0, "preset": 0, "silence_sr": [], "encoded": []}
+    monkeypatch.setattr(vieneu_tts, "resolve_backend", lambda *a, **k: "onnx")
+    monkeypatch.setattr(vieneu_tts, "synth_preset", lambda text, vid, out: (seen.__setitem__("preset", seen["preset"] + 1) or out.write_bytes(b"w") or out))
+    monkeypatch.setattr(vieneu_tts, "synth_clone", lambda text, prof, out: (seen.__setitem__("clone", seen["clone"] + 1) or out.write_bytes(b"w") or out))
+    monkeypatch.setattr(audio, "fit_to_duration", lambda src, out, target: (out.write_bytes(b"f"), 1.0))
+    monkeypatch.setattr(audio, "make_silence", lambda out, sec, sr=24000: (seen["silence_sr"].append(sr) or out.write_bytes(b"s") or out))
+    monkeypatch.setattr(audio, "concat", lambda inputs, out, gap_ms=0: (out.write_bytes(b"c") or out))
+    monkeypatch.setattr(audio, "encode", lambda src, out, bitrate="128k": (seen["encoded"].append(out) or out.write_bytes(b"m") or out))
+    monkeypatch.setattr(audio, "duration", lambda p: 3.0)
+    monkeypatch.setattr(ffmpeg, "probe_duration", lambda p: 1.0)
+    monkeypatch.setattr(db, "get_profile", lambda pid: {"id": pid, "engine": "vieneu", "ref_path": str(tmp_path / "ref.wav"), "gender": "female", "language": "vi"})
+
+    ctx = JobContext(id="j2", kind="tts", params={}, _manager=SimpleNamespace(_update=lambda *a, **k: None))
+    ch = tts_engine.ChapterIn(
+        title="SRT",
+        text="",
+        cues=[srtlib.Cue(start=0.5, end=1.5, text="Xin chào", index=1), srtlib.Cue(start=2.0, end=3.0, text="Tạm biệt", index=2)],
+    )
+    req = tts_engine.TtsRequest(title="S", chapters=[ch], voice="clone:abc123", export_mode="per_cue")
+    out = tts_engine.synth_chapter(ctx, req, ch, tmp_path, 1, tts_engine.Progress(ctx, 20))
+    assert seen["clone"] == 2
+    assert seen["silence_sr"] == [24000, 24000]  # matches fit_to_duration's 24 kHz wav output
+    assert len(out.cues) == 2
+
+    prev = tmp_path / "prev.mp3"
+    tts_engine.preview("vieneu:hai-dang", "Xin chào", prev)
+    assert seen["preset"] == 1 and prev.exists()
+
