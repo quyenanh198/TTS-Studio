@@ -3,6 +3,7 @@ import { ArrowLeftRight, BookMarked, Dices, FlaskConical, Loader2, Play, Plus, S
 import { api, type G2pResult, type LabSynthResult, type PronunciationDict, type Voice, type VoiceProfile } from '../lib/api'
 import { toastError, toastOk } from '../store/ui'
 import { Alert, Card, Field, PageHeader, Segmented, Slider } from '../components/ui'
+import BenchmarkStudio from '../components/BenchmarkStudio'
 
 interface LabSlot {
   label: string
@@ -105,6 +106,7 @@ function DictEditor({
 }
 
 export default function LabPage() {
+  const [labTab, setLabTab] = useState<'g2p' | 'benchmark'>('g2p')
   const [text, setText] = useState(SAMPLE_TEXTS[0].text)
   const [mathMode, setMathMode] = useState(false)
   const [g2p, setG2p] = useState<G2pResult | null>(null)
@@ -115,7 +117,8 @@ export default function LabPage() {
   const [showDict, setShowDict] = useState(false)
 
   const [voices, setVoices] = useState<Voice[]>([])
-  const [profiles, setProfiles] = useState<VoiceProfile[]>([])
+  const [allProfiles, setAllProfiles] = useState<VoiceProfile[]>([])
+  const profiles = allProfiles.filter((p) => p.engine === 'vieneu')
   const [selectedVoice, setSelectedVoice] = useState('vieneu:ngoc-huyen')
 
   const [temperature, setTemperature] = useState(0.8)
@@ -137,7 +140,7 @@ export default function LabPage() {
   useEffect(() => {
     const loadCatalog = () => {
       api.voices().then((vs) => setVoices(vs.filter((v) => v.provider === 'vieneu'))).catch(() => undefined)
-      api.profiles().then((ps) => setProfiles(ps.filter((p) => p.engine === 'vieneu'))).catch(() => undefined)
+      api.profiles().then(setAllProfiles).catch(() => undefined)
     }
     loadCatalog()
     api.getPronunciationDict().then(setDict).catch(() => undefined)
@@ -294,11 +297,28 @@ export default function LabPage() {
   return (
     <div className="mx-auto max-w-[1440px] p-6">
       <PageHeader
-        title="Voice & G2P Lab"
-        subtitle="Soi phiên âm sea-g2p, quản lý từ điển phát âm cá nhân, chỉnh tham số sampling/seed và so sánh waveform A/B (100% offline)"
+        title="Voice Lab"
+        subtitle="Soi phiên âm sea-g2p, tinh chỉnh sampling/seed, so sánh waveform A/B và chấm điểm benchmark clone (100% offline)"
+        right={
+          <div className="w-80 shrink-0">
+            <Segmented
+              ariaLabel="Chế độ Voice Lab"
+              value={labTab}
+              onChange={setLabTab}
+              options={[
+                { value: 'g2p', label: 'G2P & Sampling' },
+                { value: 'benchmark', label: 'Clone Benchmark' },
+              ]}
+            />
+          </div>
+        }
       />
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div hidden={labTab !== 'benchmark'}>
+        <BenchmarkStudio voices={voices} profiles={allProfiles} />
+      </div>
+
+      <div hidden={labTab !== 'g2p'} className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* LEFT: G2P Inspector & Dictionary */}
         <div className="flex flex-col gap-4">
           <Card title="1. G2P & Phoneme Inspector (sea-g2p)" icon={<FlaskConical size={14} />}>

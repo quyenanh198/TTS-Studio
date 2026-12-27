@@ -34,10 +34,10 @@ Tài liệu này là đặc tả kỹ thuật và bảng theo dõi **checkpoints
 | `CP-2.2` | Phase 2 | Sampling & Seed Synth Lab (Backend + Peaks) | 1.5 ngày | CPU ONNX / NVIDIA CUDA | [x] Hoàn tất |
 | `CP-2.3` | Phase 2 | `LabPage.tsx` UI & So sánh Waveform A/B | 1.5 ngày | CPU | [x] Hoàn tất |
 | `CP-2.4` | Phase 2 | Verification Gate Giai đoạn 2 | 0.5 ngày | CPU | [x] Hoàn tất |
-| `CP-3.1` | Phase 3 | Auto-Eval Local Metrics Engine (192-d Sim, WER/CER, RTF) | 2 ngày | CPU ONNX / GPU tùy chọn | [ ] Chưa bắt đầu |
-| `CP-3.2` | Phase 3 | SQLite Experiments Schema & Batch Runner | 1.5 ngày | CPU ONNX / GPU tùy chọn | [ ] Chưa bắt đầu |
-| `CP-3.3` | Phase 3 | A/B Matrix UI, Blind Listening (MOS) & Export CSV/JSON | 1.5–2 ngày | CPU | [ ] Chưa bắt đầu |
-| `CP-3.4` | Phase 3 | Verification Gate Giai đoạn 3 | 0.5–1 ngày | CPU | [ ] Chưa bắt đầu |
+| `CP-3.1` | Phase 3 | Auto-Eval Local Metrics Engine (192-d Sim, WER/CER, RTF) | 2 ngày | CPU ONNX / GPU tùy chọn | [x] Hoàn tất |
+| `CP-3.2` | Phase 3 | SQLite Experiments Schema & Batch Runner | 1.5 ngày | CPU ONNX / GPU tùy chọn | [x] Hoàn tất |
+| `CP-3.3` | Phase 3 | A/B Matrix UI, Blind Listening (MOS) & Export CSV/JSON | 1.5–2 ngày | CPU | [x] Hoàn tất |
+| `CP-3.4` | Phase 3 | Verification Gate Giai đoạn 3 | 0.5–1 ngày | CPU | [x] Hoàn tất |
 | `CP-4.1` | Phase 4 | Dataset Curation Pipeline (3–15s + `metadata.csv`) | 3 ngày | CPU + `demucs`/`whisper` | [ ] Chưa bắt đầu |
 | `CP-4.2` | Phase 4 | CPU Preprocessing → `train.parquet` / `val.parquet` | 2 ngày | CPU ONNX | [ ] Chưa bắt đầu |
 | `CP-4.3` | Phase 4 | On-demand LoRA Trainer & Live Metrics (WebSocket) | 3–4 ngày | NVIDIA ≥ 6–8 GB VRAM | [ ] Chưa bắt đầu |
