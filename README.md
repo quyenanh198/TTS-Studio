@@ -38,29 +38,33 @@ Dockerfile                  Build frontend + FastAPI backend cho self-host Docke
 backend/app/
   main.py                   FastAPI, mount frontend/dist, router động, TrustedHostMiddleware
   config.py                 Đường dẫn dữ liệu & Settings (JSON) có validation
-  db.py / jobs.py           SQLite (jobs, voice_profiles), thread-pool + tiến độ WebSocket
+  db.py / jobs.py           SQLite (jobs, voice_profiles, experiments, experiment_runs), thread-pool + WebSocket
   errlog.py                 Nhật ký lỗi theo phiên (logs/errors/session-*.log)
-  api/                      core · tts · inputs · transcript · clone
+  api/                      core · tts · inputs · transcript · clone · lab · datasets
   services/
-    voices.py               Catalog Edge (cache) + VieNeu (25 giọng) + TikTok
-    providers.py            edge-tts (word boundary → SRT) · TikTok API
-    vieneu_tts.py           VieNeu-TTS v3 Turbo (NVIDIA/PyTorch auto-detect, ONNX fallback, cache .npz)
+    voices.py               Catalog Edge (cache) + VieNeu (25 preset + custom) + TikTok (lọc offline)
+    providers.py            edge-tts (word boundary → SRT) · TikTok API (chặn khi Offline-only)
+    vieneu_tts.py           VieNeu-TTS v3 Turbo (NVIDIA/PyTorch auto-detect, ONNX fallback, synth_lab, custom_voices)
     clone.py                Seed-VC pipeline, voice profiles, chuẩn hóa mẫu & preview
     f5.py                   F5-TTS Việt (bộ mẫu cảm xúc, Whisper fallback)
     youtube.py              Parse & validate link Share YouTube, cắt mẫu 3–30 s qua yt-dlp + ffmpeg
+    lab.py                  G2P inspector (sea-g2p), từ điển phát âm, waveform peaks, FIFO cache
+    evaluator.py            Auto-Eval local (192-d Cosine Sim, WER/CER Whisper, RTF) & Benchmark runner
+    dataset.py              Dataset Builder 3–15 s, metadata.csv, CPU train.parquet/val.parquet + .zip
+    lora_trainer.py         VRAM preflight, on-demand peft/accelerate, live metric parser, Model Registry
     tts_engine.py           chunk → synth (batch GPU / sequential CPU) → concat → effects → export
     prosody.py / text.py    Biểu cảm theo ngữ cảnh, chuẩn hóa & tách câu
     parsers.py / srt.py     TXT/EPUB/PDF/DOCX/SRT → Book{chapters} · helper SRT/VTT/LRC
     asr.py                  faster-whisper, quản lý model, demucs vocal separation
     audio.py / ffmpeg.py    FFmpeg wrapper (tự tải build tĩnh vào thư mục dữ liệu)
-frontend/                   React 19 + TypeScript + Vite + Tailwind v4 + Zustand
+frontend/                   React 19 + TypeScript + Vite + Tailwind v4 + Zustand (LabPage, BenchmarkStudio, TrainPage)
 ```
 
 Dữ liệu người dùng mặc định:
 - **Windows:** `%LOCALAPPDATA%\TTSStudio\`
 - **Linux / macOS:** `~/.local/share/TTSStudio/` (ghi đè bằng biến môi trường `TTS_STUDIO_DATA`)
 
-Bên trong gồm: `settings.json`, `studio.sqlite3`, `models/`, `output/`, `voices/`, `cache/`, `bin/`, `logs/errors/`.
+Bên trong gồm: `settings.json`, `studio.sqlite3`, `models/`, `output/`, `voices/`, `datasets/`, `experiments/`, `lab/`, `cache/`, `bin/`, `logs/errors/`.
 
 ---
 
@@ -91,6 +95,7 @@ Lần đầu sử dụng:
 - **VieNeu-TTS v3 Turbo:** vào **Clone giọng → Engine 3** (hoặc chọn giọng `VieNeu` ở trang Tạo giọng nói rồi bấm cài đặt).
 - **Lấy mẫu từ YouTube:** vào **Clone giọng → Tạo voice profile → tab Link YouTube → Cài đặt yt-dlp** (~3 MB).
 - **Transcript:** tải model Whisper ngay trong trang **Transcript**.
+- **Phòng thí nghiệm & Fine-tune:** mở **Voice Lab (`Ctrl+4`)** để soi G2P / chạy Clone Benchmark, hoặc **LoRA Studio (`Ctrl+5`)** để tạo `train.parquet` và huấn luyện LoRA.
 
 ### Self-host bằng Docker
 
@@ -111,7 +116,7 @@ Truy cập giao diện web tại `http://localhost:8000`.
 ## Kiểm thử & Lint
 
 ```bash
-# Backend unit & API tests
+# Backend unit & API tests (91 passed)
 .venv/bin/pytest -q
 
 # Frontend typecheck, build & lint
@@ -136,12 +141,12 @@ powershell -ExecutionPolicy Bypass -File scripts\installer.ps1    # → dist\TTS
 
 ## Lộ trình phát triển (Roadmap)
 
-Hướng phát triển **TTS-Studio** thành **Local Voice & Cloning Research Lab** chạy 100% offline — xem bảng theo dõi **15 checkpoints (`CP-1.1` → `CP-4.4`)**, đặc tả API/schema SQLite, tiêu chí nghiệm thu, cổng kiểm chứng, cấu hình phần cứng và bảng rủi ro tại [docs/ROADMAP.md](docs/ROADMAP.md).
+Toàn bộ **4 giai đoạn / 15 checkpoints (`CP-1.1` → `CP-4.4`)** biến **TTS-Studio** thành **Local Voice & Cloning Research Lab** đã hoàn tất — xem bảng theo dõi chi tiết tại [docs/ROADMAP.md](docs/ROADMAP.md) và ghi chú kỹ thuật chuyên sâu tại [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md).
 
-1. **Giai đoạn 1 — Offline-first Core (`CP-1.1`–`CP-1.3`):** Công tắc `Offline-only`, backend network guard, lọc catalog giọng local và test chặn rò rỉ mạng.
-2. **Giai đoạn 2 — Voice & G2P Lab (`CP-2.1`–`CP-2.4`):** Soi phoneme `sea-g2p`, từ điển phát âm (`text_overrides`/IPA), sampling/seed synth và so sánh 2 waveform A/B.
-3. **Giai đoạn 3 — Clone Benchmark Studio (`CP-3.1`–`CP-3.4`):** Auto-eval local (Cosine Sim 192-d ONNX, WER/CER Whisper, RTF), SQLite `experiments`, Blind Listening (MOS) và xuất CSV/JSON.
-4. **Giai đoạn 4 — Dataset Curation & LoRA Studio (`CP-4.1`–`CP-4.4`):** Tự cắt clip 3–15 s + `metadata.csv`, xuất `train.parquet`, train LoRA (live loss & `acc_cb0`), merge `make_voice` và A/B Zero-shot vs LoRA.
+1. [x] **Giai đoạn 1 — Offline-first Core (`CP-1.1`–`CP-1.3`, PR #16):** Công tắc `Offline-only`, `HF_HUB_OFFLINE=1`, network guard `HTTP 403`, lọc catalog giọng local và test chặn rò rỉ mạng.
+2. [x] **Giai đoạn 2 — Voice & G2P Lab (`CP-2.1`–`CP-2.4`, PR #17):** Soi phoneme `sea-g2p`, từ điển phát âm cá nhân, sampling/seed synth, FIFO cache và so sánh 2 waveform A/B.
+3. [x] **Giai đoạn 3 — Clone Benchmark Studio (`CP-3.1`–`CP-3.4`, PR #18):** Auto-eval local (Cosine Sim 192-d ONNX, WER/CER Whisper, RTF), SQLite `experiments`, Blind Listening (MOS 1–5) và xuất CSV (UTF-8 BOM)/JSON.
+4. [x] **Giai đoạn 4 — Dataset Curation & LoRA Studio (`CP-4.1`–`CP-4.4`, PR #19):** Cắt clip 3–15 s + `metadata.csv`, CPU `train.parquet`/`val.parquet` (+ xuất `.zip`), preflight VRAM + LoRA trainer (`peft`/`accelerate`), Model Registry (`vieneu_custom:*`, `PyTorch/GPU only`) và 1-click Benchmark Zero-shot vs LoRA.
 
 ---
 

@@ -278,6 +278,113 @@ export const api = {
       body: JSON.stringify({ mos_score: mosScore }),
     }),
   exportExperimentUrl: (expId: string, format: 'csv' | 'json') => `/api/lab/experiments/${expId}/export?format=${format}`,
+
+  // ---- Dataset Curation & LoRA Studio (Phase 4) ----
+  listDatasets: () => req<DatasetSummary[]>('/api/datasets'),
+  createDataset: (name: string, notes = '') => req<DatasetDetail>('/api/datasets', json({ name, notes })),
+  getDataset: (id: string) => req<DatasetDetail>(`/api/datasets/${id}`),
+  deleteDataset: (id: string) => req<{ ok: boolean }>(`/api/datasets/${id}`, { method: 'DELETE' }),
+  ingestDatasetAudio: (id: string, fd: FormData) => req<Job>(`/api/datasets/${id}/ingest`, { method: 'POST', body: fd }),
+  updateDatasetClip: (dsId: string, fileName: string, body: { text?: string; included?: boolean }) =>
+    req<DatasetDetail>(`/api/datasets/${dsId}/clips/${encodeURIComponent(fileName)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  deleteDatasetClip: (dsId: string, fileName: string) =>
+    req<DatasetDetail>(`/api/datasets/${dsId}/clips/${encodeURIComponent(fileName)}`, { method: 'DELETE' }),
+  prepareDatasetParquet: (dsId: string, valRatio = 0.1) =>
+    req<Job>(`/api/datasets/${dsId}/prepare`, json({ val_ratio: valRatio })),
+  exportDatasetZipUrl: (dsId: string) => `/api/datasets/${dsId}/export-zip`,
+  loraPreflight: () => req<LoraPreflight>('/api/lora/preflight'),
+  installLoraDeps: () => req<Job>('/api/lora/install', { method: 'POST' }),
+  startLoraTrain: (body: LoraTrainRequest) => req<Job>('/api/lora/train', json(body)),
+  listLoraModels: () => req<CustomLoraModel[]>('/api/lora/models'),
+  deleteLoraModel: (modelId: string) => req<{ ok: boolean }>(`/api/lora/models/${modelId}`, { method: 'DELETE' }),
+  benchmarkLoraVsZeroshot: (modelId: string, profileId: string) =>
+    req<{ experiment: ExperimentListItem; job: Job }>(`/api/lora/models/${modelId}/benchmark`, json({ profile_id: profileId })),
+}
+
+export interface DatasetClip {
+  file_name: string
+  text: string
+  duration_sec: number
+  peak_dbfs: number
+  clipping_ratio: number
+  included: boolean
+  warning: string | null
+  audio_url: string | null
+}
+
+export interface DatasetStats {
+  total_clips: number
+  valid_clips: number
+  skipped_clips: number
+  train_rows: number
+  val_rows: number
+  total_minutes: number
+  has_speaker_emb: boolean
+  created_at: string
+}
+
+export interface DatasetSummary {
+  id: string
+  name: string
+  notes: string
+  created_at: string
+  clip_count: number
+  included_count: number
+  total_included_sec: number
+  total_included_min: number
+  warning_under_10m: boolean
+  parquet_ready: boolean
+  stats: DatasetStats | null
+}
+
+export interface DatasetDetail extends DatasetSummary {
+  clips: DatasetClip[]
+}
+
+export interface LoraPreflight {
+  can_train_local: boolean
+  tier: string
+  advice: string
+  vram_mb: number | null
+  deps: Record<string, boolean>
+  deps_ready: boolean
+  offline_only: boolean
+  finetune_script_configured: boolean
+  recommended: {
+    rank: number
+    grad_checkpoint: boolean
+    target_modules: 'backbone' | 'all'
+    batch_size: number
+    grad_accum: number
+    epochs: number
+  }
+}
+
+export interface LoraTrainRequest {
+  dataset_id: string
+  rank: number
+  epochs: number
+  learning_rate: number
+  batch_size: number
+  grad_accum: number
+  grad_checkpoint: boolean
+  target_modules: 'backbone' | 'all'
+}
+
+export interface CustomLoraModel {
+  id: string
+  voice_id: string
+  name: string
+  dataset_id: string
+  base_model: string
+  backend_requirement: string
+  metrics: Record<string, number>
+  path: string
+  created_at: string
 }
 
 export interface BenchmarkConfig {

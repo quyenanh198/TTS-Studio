@@ -70,3 +70,32 @@ Tài liệu này ghi lại các chi tiết kỹ thuật quan trọng, quyết đ
 
 ### 4. Xuất CSV tương thích Microsoft Excel
 - Endpoint `GET /api/lab/experiments/{exp_id}/export?format=csv` tự chèn **UTF-8 BOM (`\ufeff`)** ở đầu file để Excel hiển thị đúng dấu tiếng Việt ngay khi mở trực tiếp.
+
+---
+
+## Phase 4 — Dataset Curation & LoRA Studio (`CP-4.1` – `CP-4.4`)
+
+### 1. Chống path traversal tuyệt đối cho Dataset & Custom Model
+- `dataset.dataset_dir()`, `dataset.clip_path()`, và `lora_trainer.custom_model_dir()` kiểm tra song song:
+  1. Regex chặt (`_ID_RE = ^[A-Za-z0-9_-]{3,48}$`, `_CLIP_NAME_RE = ^[A-Za-z0-9_.-]{1,80}\.wav$`), chặn `..`, `/`, `\`.
+  2. `resolved.is_relative_to(root.resolve())` trước mọi thao tác đọc/ghi/xóa.
+- `metadata.csv` luôn làm sạch ký tự `\r`, `\n`, và `|` trong lời thoại để không phá định dạng `file_name|text`.
+
+### 2. Tiền xử lý CPU & gói `.zip` cho máy không có GPU
+- `dataset.prepare_parquet()` chạy hoàn toàn trên CPU (tái dùng `sea-g2p` + `speaker_encoder.onnx` 192-d nếu VieNeu sẵn sàng) để tạo `train.parquet`, `val.parquet` (split 90/10 theo `seed`) và `stats.json`.
+- `export_parquet_zip()` đóng gói kèm `README_COLAB.txt` giúp người dùng CPU / Mac M-series có thể chuẩn bị dữ liệu trên máy local rồi train LoRA trên Colab / RunPod / máy GPU khác.
+- Khi chưa có Whisper local, `ingest_audio_to_dataset()` fallback sang cắt đoạn cố định 8 s thay vì tự tải model qua mạng.
+
+### 3. On-demand LoRA dependencies & tự chọn cấu hình theo VRAM
+- `lora_trainer.install_training_deps()` chỉ cài `peft`, `accelerate`, `pyarrow` khi được bấm (và bị chặn `403` khi `offline_only=True`), **tuyệt đối không kéo `gradio`**.
+- Hàm `preflight()` phân tầng cấu hình đề xuất theo VRAM:
+  - Không có CUDA → `cpu_only` (`can_train_local=False`, gợi ý xuất `.zip`).
+  - `≤ 8.5 GB` → `rank=16`, `grad_checkpoint=True`, `target=backbone`, `batch_size=1`, `grad_accum=8`.
+  - `9–16.5 GB` → `rank=16`, `grad_checkpoint=True`, `target=backbone`, `batch_size=2`, `grad_accum=4`.
+  - `≥ 17 GB` → `rank=32`, `grad_checkpoint=False`, `target=all`, `batch_size=4`, `grad_accum=2`.
+- Biến môi trường `VIENEU_FINETUNE_SCRIPT` dùng để trỏ tới `finetune/train_lora.py` của VieNeu; log stdout được parse live (`step`, `epoch`, `train_loss`, `eval_loss`, `acc_cb0`, `vram_gb`) và đẩy qua WebSocket.
+
+### 4. Hạn chế kỹ thuật của model LoRA đã merge (`vieneu_custom:*`)
+- Các model merged đăng ký dưới `MODELS_DIR/vieneu_custom/<model_id>/` được gắn nhãn **`PyTorch/GPU only`**.
+- `vieneu_tts.ensure_custom_backend_supported()` chặn rõ ràng nếu người dùng gọi `vieneu_custom:*` trên backend `onnx` vì đồ thị ONNX CPU của SDK VieNeu được export sẵn, chưa nạp trực tiếp trọng số fine-tune.
+- Nút **Benchmark vs Zero-shot** tạo trực tiếp một thí nghiệm trong `experiments` (Phase 3) để so sánh `clone:<profile_id>` và `vieneu_custom:<model_id>` trên cùng tập câu chuẩn.

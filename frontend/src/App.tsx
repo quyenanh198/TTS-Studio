@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, AudioWaveform, FileAudio, FlaskConical, History, Mic2, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { AudioLines, AudioWaveform, Cpu, FileAudio, FlaskConical, History, Mic2, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useJobs, selectActiveJobs } from './store/jobs'
 import { useTransfer } from './store/transfer'
 import { useUi } from './store/ui'
@@ -8,16 +8,18 @@ import TtsPage from './pages/TtsPage'
 import TranscriptPage from './pages/TranscriptPage'
 import ClonePage from './pages/ClonePage'
 import LabPage from './pages/LabPage'
+import TrainPage from './pages/TrainPage'
 import SettingsPage from './pages/SettingsPage'
 import HistoryPage from './pages/HistoryPage'
 
-type Page = 'tts' | 'transcript' | 'clone' | 'lab' | 'history' | 'settings'
+type Page = 'tts' | 'transcript' | 'clone' | 'lab' | 'train' | 'history' | 'settings'
 
 const NAV: { id: Page; label: string; icon: typeof AudioLines; hint: string }[] = [
   { id: 'tts', label: 'Tạo giọng nói', icon: AudioLines, hint: 'Văn bản, ebook → audio' },
   { id: 'transcript', label: 'Phụ đề / Transcript', icon: FileAudio, hint: 'Audio → SRT, LRC' },
   { id: 'clone', label: 'Clone giọng', icon: Mic2, hint: 'Giọng của bạn, mọi ngôn ngữ' },
-  { id: 'lab', label: 'Voice Lab', icon: FlaskConical, hint: 'G2P · Sampling · A/B' },
+  { id: 'lab', label: 'Voice Lab', icon: FlaskConical, hint: 'G2P · Sampling · Benchmark' },
+  { id: 'train', label: 'LoRA Studio', icon: Cpu, hint: 'Dataset · Fine-tune' },
   { id: 'history', label: 'Lịch sử', icon: History, hint: 'Job & kết quả' },
 ]
 
@@ -37,12 +39,12 @@ export default function App() {
     setNavigate((p) => setPage(p as Page))
   }, [load, connect, setNavigate])
 
-  // Keyboard: Ctrl+1..6 switch pages
+  // Keyboard: Ctrl+1..7 switch pages
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey) return
       const idx = Number(e.key) - 1
-      const all: Page[] = ['tts', 'transcript', 'clone', 'lab', 'history', 'settings']
+      const all: Page[] = ['tts', 'transcript', 'clone', 'lab', 'train', 'history', 'settings']
       if (idx >= 0 && idx < all.length) {
         e.preventDefault()
         setPage(all[idx])
@@ -61,7 +63,7 @@ export default function App() {
           </div>
           <div className="min-w-0">
             <div className="text-[15px] font-bold leading-tight tracking-tight">TTS Studio</div>
-            <div className="truncate text-[11px] text-fg-muted">Giọng nói · Phụ đề · Clone</div>
+            <div className="truncate text-[11px] text-fg-muted">Giọng nói · Lab · LoRA</div>
           </div>
         </div>
 
@@ -122,6 +124,7 @@ export default function App() {
         <div hidden={page !== 'transcript'}><TranscriptPage /></div>
         <div hidden={page !== 'clone'}><ClonePage /></div>
         <div hidden={page !== 'lab'}><LabPage /></div>
+        <div hidden={page !== 'train'}><TrainPage /></div>
         <div hidden={page !== 'history'}><HistoryPage /></div>
         <div hidden={page !== 'settings'}><SettingsPage /></div>
       </main>
