@@ -175,8 +175,11 @@ def install(
     progress: Callable[[float, str], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> None:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
     from . import clone
 
+    if is_offline_only():
+        raise RuntimeError(OFFLINE_ERROR_MSG)
     procs.run_hidden([sys.executable, "-m", "ensurepip", "--upgrade"])
     if progress:
         progress(0.05, "Đang cài đặt / cập nhật yt-dlp…")
@@ -227,6 +230,10 @@ def extract_sample(
     progress: Callable[[float, str], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise RuntimeError(OFFLINE_ERROR_MSG)
     parsed = parse_youtube_url(url)
     start = float(start_sec)
     dur_req = float(duration_sec)

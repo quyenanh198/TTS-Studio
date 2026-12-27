@@ -37,14 +37,22 @@ export default function SettingsPage() {
   const save = async () => {
     if (!settings) return
     setSaving(true)
-    try { setSettings(await api.saveSettings(settings)); setDirty(false); toastOk('Đã lưu cài đặt') } catch (e) { toastError(e, 'Không lưu được') } finally { setSaving(false) }
+    try {
+      const saved = await api.saveSettings(settings)
+      setSettings(saved)
+      setDirty(false)
+      api.voices().then(setVoices).catch(() => undefined)
+      api.system().then(setSys).catch(() => undefined)
+      window.dispatchEvent(new Event('settings-changed'))
+      toastOk('Đã lưu cài đặt')
+    } catch (e) { toastError(e, 'Không lưu được') } finally { setSaving(false) }
   }
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => { setSettings((s) => (s ? { ...s, [k]: v } : s)); setDirty(true) }
   const ffBusy = ffJob?.status === 'running' || ffJob?.status === 'queued'
 
   return (
     <div className="mx-auto max-w-4xl p-6">
-      <PageHeader title="Cài đặt" subtitle="Hệ thống, giao diện, thư mục xuất, TikTok session, GPU" />
+      <PageHeader title="Cài đặt" subtitle="Hệ thống, giao diện, chế độ Offline-only, thư mục xuất, TikTok session, GPU" />
 
       <Card title="Giao diện" icon={<Monitor size={14} />} className="mb-4">
         <div className="max-w-xs">
@@ -68,11 +76,23 @@ export default function SettingsPage() {
               {sys.ffmpeg ? <code className="text-xs text-success">{sys.ffmpeg}</code> : (
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-warning">Chưa cài</span>
-                  <button className="btn-primary btn-sm" disabled={ffBusy} onClick={() => api.installFfmpeg().catch((e) => toastError(e))}><Download size={13} /> Tải FFmpeg tự động</button>
+                  <button className="btn-primary btn-sm" disabled={ffBusy || !!sys.offline_only} onClick={() => api.installFfmpeg().catch((e) => toastError(e))}><Download size={13} /> Tải FFmpeg tự động</button>
                 </div>
               )}
               {ffJob && ffJob.status !== 'done' && <div className="mt-2 max-w-sm"><ProgressBar value={ffJob.progress} label={ffJob.message} status={ffJob.status} /></div>}
             </dd>
+            {sys.local_models && (
+              <>
+                <dt className="text-fg-muted">Model local</dt>
+                <dd className="flex flex-wrap gap-1.5">
+                  {Object.entries(sys.local_models).map(([k, m]) => (
+                    <span key={k} className={`tag ${m.ready ? 'tag-success' : 'tag-muted'}`} title={m.label}>
+                      {m.label}{m.ready ? ' ✓' : ''}{m.size_mb > 0 ? ` · ${m.size_mb >= 1024 ? `${(m.size_mb / 1024).toFixed(1)} GB` : `${Math.round(m.size_mb)} MB`}` : ''}
+                    </span>
+                  ))}
+                </dd>
+              </>
+            )}
             <dt className="text-fg-muted">Module</dt>
             <dd className="flex flex-wrap gap-1.5">{Object.entries(sys.modules).map(([k, v]) => <span key={k} className={`tag ${v ? 'tag-success' : 'tag-muted'}`}>{k}</span>)}</dd>
             <dt className="text-fg-muted">Nhật ký lỗi</dt>
@@ -90,6 +110,24 @@ export default function SettingsPage() {
 
       {settings && (
         <Card title="Tùy chọn" icon={<SlidersHorizontal size={14} />}>
+          <div className="mb-4 rounded-[var(--radius-md)] border border-line bg-surface-2 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[13px] font-semibold">Chế độ 100% Offline (Offline-only)</div>
+                <p className="mt-0.5 text-xs text-fg-muted">
+                  Chặn mọi kết nối Edge TTS, TikTok, YouTube và tải model từ Hugging Face hub (<code>HF_HUB_OFFLINE=1</code>). Chỉ dùng VieNeu v3, F5-TTS và Whisper đã tải trên máy.
+                </p>
+              </div>
+              <div className="w-44 shrink-0">
+                <Segmented
+                  ariaLabel="Chế độ Offline-only"
+                  value={settings.offline_only ? 'on' : 'off'}
+                  onChange={(v) => set('offline_only', v === 'on')}
+                  options={[{ value: 'off', label: 'Mở mạng' }, { value: 'on', label: 'Offline-only' }]}
+                />
+              </div>
+            </div>
+          </div>
           <div className="grid gap-4 md:grid-cols-2">
             <Field label="Thư mục xuất file" className="md:col-span-2">
               <div className="flex gap-2">
@@ -98,7 +136,7 @@ export default function SettingsPage() {
               </div>
             </Field>
             <Field label="TikTok sessionid (tùy chọn)" className="md:col-span-2" help={<>Đăng nhập tiktok.com trên trình duyệt → DevTools → Application → Cookies → copy <code>sessionid</code>. Cần để dùng giọng TikTok.</>}>
-              <input className="input" type="password" autoComplete="off" placeholder="Dán giá trị cookie sessionid" value={settings.tiktok_session_id} onChange={(e) => set('tiktok_session_id', e.target.value)} />
+              <input className="input" type="password" autoComplete="off" placeholder="Dán giá trị cookie sessionid" value={settings.tiktok_session_id} disabled={!!settings.offline_only} onChange={(e) => set('tiktok_session_id', e.target.value)} />
             </Field>
             <Field label="Định dạng mặc định">
               <Segmented ariaLabel="Định dạng mặc định" value={settings.default_format} onChange={(v) => set('default_format', v)} options={[{ value: 'mp3', label: 'MP3' }, { value: 'wav', label: 'WAV' }]} />

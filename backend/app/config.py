@@ -67,9 +67,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "vc_steps": 0,  # 0 = auto (25 GPU / 10 CPU); 10 fast … 50 best
     "vieneu_backend": "auto",  # auto (CUDA PyTorch if NVIDIA, else ONNX CPU) | onnx | pytorch
     "vieneu_precision": "fp32",  # ONNX/CPU: fp32 | int8 (AVX-VNNI only)
+    "offline_only": False,  # When True: block Edge/TikTok/YouTube/model downloads & set HF_HUB_OFFLINE=1
     "concurrency": 2,
     "language_ui": "vi",
 }
+
+OFFLINE_ERROR_MSG = "Đang bật chế độ Offline-only. Tắt trong Cài đặt để dùng dịch vụ mạng."
 
 
 class Settings:
@@ -125,6 +128,8 @@ class Settings:
                 raise ValueError("vieneu_precision phải là fp32 hoặc int8")
             self._data[k] = v
         self.save()
+        if "offline_only" in values:
+            sync_offline_env()
         return dict(self._data)
 
     def all(self) -> dict[str, Any]:
@@ -138,3 +143,17 @@ class Settings:
 
 
 settings = Settings()
+
+
+def is_offline_only() -> bool:
+    return bool(settings.get("offline_only", False))
+
+
+def sync_offline_env() -> None:
+    if is_offline_only():
+        os.environ["HF_HUB_OFFLINE"] = "1"
+    else:
+        os.environ.pop("HF_HUB_OFFLINE", None)
+
+
+sync_offline_env()

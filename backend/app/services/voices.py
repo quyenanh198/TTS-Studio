@@ -117,6 +117,10 @@ async def _fetch_edge() -> list[dict[str, Any]]:
 
 
 def edge_voices(force: bool = False) -> list[dict[str, Any]]:
+    from ..config import is_offline_only
+
+    if is_offline_only():
+        return []
     if not force and EDGE_CACHE.exists() and time.time() - EDGE_CACHE.stat().st_mtime < EDGE_CACHE_TTL:
         try:
             return json.loads(EDGE_CACHE.read_text(encoding="utf-8"))
@@ -150,7 +154,12 @@ _PRIORITY_LANGS = ["vi", "en", "zh", "ja", "ko", "th", "fr", "de", "es", "pt", "
 
 
 def all_voices(force: bool = False) -> list[dict[str, Any]]:
-    voices = edge_voices(force) + vieneu_voices() + tiktok_voices()
+    from ..config import is_offline_only
+
+    if is_offline_only():
+        voices = vieneu_voices()
+    else:
+        voices = edge_voices(force) + vieneu_voices() + tiktok_voices()
 
     def key(v: dict[str, Any]) -> tuple:
         lang_rank = _PRIORITY_LANGS.index(v["lang"]) if v["lang"] in _PRIORITY_LANGS else 99

@@ -30,6 +30,10 @@ class PreviewBody(BaseModel):
 
 @router.post("/voices/preview")
 def preview_voice(body: PreviewBody) -> dict[str, str]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only() and voices.provider_of(body.voice) in ("edge", "tiktok"):
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
     key = hashlib.sha1(f"{body.voice}|{body.text or ''}".encode()).hexdigest()[:16]
     out = PREVIEW_DIR / f"{key}.mp3"
     if not out.exists():
@@ -80,6 +84,22 @@ class SynthesizeBody(BaseModel):
 
 @router.post("/tts/synthesize")
 def synthesize(body: SynthesizeBody) -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+    from ..db import db
+
+    if is_offline_only():
+        prov = voices.provider_of(body.voice)
+        if prov in ("edge", "tiktok"):
+            raise HTTPException(403, OFFLINE_ERROR_MSG)
+        pid = body.voice[len("clone:"):] if body.voice.startswith("clone:") else body.clone_profile
+        if pid:
+            prof = db.get_profile(pid)
+            if prof and prof.get("engine") == "seedvc":
+                raise HTTPException(
+                    403,
+                    "Seed-VC cần Edge TTS làm giọng nền — không hỗ trợ trong chế độ Offline-only. "
+                    "Hãy dùng VieNeu v3 hoặc F5-TTS Việt.",
+                )
     if body.output_dir is not None:
         p = Path(body.output_dir)
         if not p.is_absolute():

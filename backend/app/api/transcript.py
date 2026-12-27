@@ -78,8 +78,12 @@ class ModelBody(BaseModel):
 
 @router.post("/transcript/models/download")
 def download_model(body: ModelBody) -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
     if body.name not in {m["name"] for m in asr.MODELS}:
         raise HTTPException(422, "Model không hợp lệ")
+    if is_offline_only() and not asr.is_downloaded(body.name):
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
 
     def job(ctx: JobContext) -> dict[str, Any]:
         return {"path": str(asr.download_model(body.name, ctx.progress))}
@@ -95,6 +99,11 @@ def gpu_status() -> dict[str, Any]:
 
 @router.post("/transcript/gpu/install")
 def gpu_install() -> dict[str, Any]:
+    from ..config import OFFLINE_ERROR_MSG, is_offline_only
+
+    if is_offline_only():
+        raise HTTPException(403, OFFLINE_ERROR_MSG)
+
     def job(ctx: JobContext) -> dict[str, Any]:
         asr.install_gpu_support(ctx.progress, should_cancel=lambda: ctx.cancelled)
         return {"ok": True}

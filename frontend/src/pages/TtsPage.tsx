@@ -63,9 +63,24 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingBook])
 
+  const [offlineOnly, setOfflineOnly] = useState(false)
+
   useEffect(() => {
-    api.settings().then((s) => { setVoice(s.default_voice); setFormat(s.default_format); setRate(s.default_rate); setVolume(s.default_volume); setKeepPitch(s.keep_pitch) }).catch(() => undefined)
+    const syncSettings = () => {
+      api.settings().then((s) => {
+        setOfflineOnly(!!s.offline_only)
+        setVoice((prev) => {
+          if (s.offline_only && !prev.startsWith('vieneu:') && !prev.startsWith('clone:')) {
+            return s.default_voice
+          }
+          return prev
+        })
+      }).catch(() => undefined)
+    }
+    api.settings().then((s) => { setOfflineOnly(!!s.offline_only); setVoice(s.default_voice); setFormat(s.default_format); setRate(s.default_rate); setVolume(s.default_volume); setKeepPitch(s.keep_pitch) }).catch(() => undefined)
     api.vieneuStatus().then(setVieneu).catch(() => undefined)
+    window.addEventListener('settings-changed', syncSettings)
+    return () => window.removeEventListener('settings-changed', syncSettings)
   }, [])
   const prevVieneuJob = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -152,7 +167,11 @@ export default function TtsPage({ active = true }: { active?: boolean }) {
 
   return (
     <div className="mx-auto max-w-[1440px] p-6">
-      <PageHeader title="Tạo giọng nói" subtitle="Dán văn bản hoặc tải ebook / SRT → chọn giọng → xuất WAV/MP3 kèm phụ đề" />
+      <PageHeader
+        title="Tạo giọng nói"
+        subtitle="Dán văn bản hoặc tải ebook / SRT → chọn giọng → xuất WAV/MP3 kèm phụ đề"
+        right={offlineOnly ? <span className="tag tag-success">Offline-only</span> : undefined}
+      />
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* ============ LEFT: content ============ */}
         <div className="flex flex-col gap-4">

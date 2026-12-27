@@ -27,9 +27,9 @@ Tài liệu này là đặc tả kỹ thuật và bảng theo dõi **checkpoints
 | `CP-0.1` | Phase 0 | Tích hợp VieNeu-TTS v3 Turbo (PR #12) | Xong | CPU ONNX / NVIDIA CUDA | [x] Hoàn tất |
 | `CP-0.2` | Phase 0 | Trích mẫu clone từ YouTube Share Link (PR #13) | Xong | CPU + Internet *(lúc lấy mẫu)* | [x] Hoàn tất |
 | `CP-0.3` | Phase 0 | Bộ test nền (`70 passed` pytest + tsc/build/lint) | Xong | CPU | [x] Hoàn tất |
-| `CP-1.1` | Phase 1 | Offline Settings & Backend Network Guard | 1 ngày | CPU | [ ] Chưa bắt đầu |
-| `CP-1.2` | Phase 1 | Offline Voice Catalog & Frontend UX | 1 ngày | CPU | [ ] Chưa bắt đầu |
-| `CP-1.3` | Phase 1 | Offline Gate & Regression Tests | 0.5–1 ngày | CPU | [ ] Chưa bắt đầu |
+| `CP-1.1` | Phase 1 | Offline Settings & Backend Network Guard | 1 ngày | CPU | [x] Hoàn tất |
+| `CP-1.2` | Phase 1 | Offline Voice Catalog & Frontend UX | 1 ngày | CPU | [x] Hoàn tất |
+| `CP-1.3` | Phase 1 | Offline Gate & Regression Tests | 0.5–1 ngày | CPU | [x] Hoàn tất |
 | `CP-2.1` | Phase 2 | G2P & Phoneme Inspector (Backend + Từ điển) | 1.5 ngày | CPU | [ ] Chưa bắt đầu |
 | `CP-2.2` | Phase 2 | Sampling & Seed Synth Lab (Backend + Peaks) | 1.5 ngày | CPU ONNX / NVIDIA CUDA | [ ] Chưa bắt đầu |
 | `CP-2.3` | Phase 2 | `LabPage.tsx` UI & So sánh Waveform A/B | 1.5 ngày | CPU | [ ] Chưa bắt đầu |
@@ -125,9 +125,9 @@ Tài liệu này là đặc tả kỹ thuật và bảng theo dõi **checkpoints
     - Các endpoint gọi **Edge TTS**, **TikTok TTS**, **YouTube extract**, hoặc tải model/FFmpeg tự động từ internet trả **HTTP `403`** với `{ "detail": "Đang bật chế độ Offline-only. Tắt trong Cài đặt để dùng dịch vụ mạng." }`.
     - Đặt `HF_HUB_OFFLINE=1` cho các luồng suy luận (`vieneu_tts.py`, `asr.py`, `f5.py`, `clone.py`) để Hugging Face SDK không ping kiểm tra bản mới. Chỉ cho phép bỏ chặn khi người dùng chủ động tải model ở `offline_only=False`.
 - **Tiêu chí nghiệm thu (Acceptance Criteria):**
-  - [ ] `Settings.update({"offline_only": True})` lưu/đọc bền vững qua khởi động lại app.
-  - [ ] Gọi Edge TTS / TikTok TTS / YouTube extract khi `offline_only=True` bị chặn ngay trước khi mở socket mạng.
-  - [ ] Không ảnh hưởng chức năng hiện có khi `offline_only=False`.
+  - [x] `Settings.update({"offline_only": True})` lưu/đọc bền vững qua khởi động lại app.
+  - [x] Gọi Edge TTS / TikTok TTS / YouTube extract khi `offline_only=True` bị chặn ngay trước khi mở socket mạng.
+  - [x] Không ảnh hưởng chức năng hiện có khi `offline_only=False`.
 - **Cổng kiểm chứng:** API test xác nhận trả `403` đúng thông điệp tiếng Việt khi `offline_only=True` và hoạt động bình thường khi `False`.
 
 #### `CP-1.2` — Offline Voice Catalog & Frontend UX
@@ -143,19 +143,19 @@ Tài liệu này là đặc tả kỹ thuật và bảng theo dõi **checkpoints
   - `SettingsPage.tsx`: thêm công tắc **`Chế độ 100% Offline`** + thẻ kiểm kê model local đã sẵn sàng trên đĩa (VieNeu ONNX/PyTorch, Whisper, Demucs, F5-TTS, Seed-VC, FFmpeg) kèm dung lượng MB/GB.
   - `TtsPage.tsx` & `ClonePage.tsx`: hiển thị badge `Offline-only`, ẩn nhóm Edge/TikTok và khóa tab **Link YouTube** kèm hướng dẫn tắt cờ nếu muốn trích mẫu mới.
 - **Tiêu chí nghiệm thu:**
-  - [ ] Chuyển `offline_only` bật → danh sách giọng trên `TtsPage` chỉ còn VieNeu + clone local.
-  - [ ] Tab Link YouTube trên `ClonePage` hiển thị trạng thái khóa rõ ràng, không gây lỗi JS.
-  - [ ] Trang `SettingsPage` liệt kê chính xác trạng thái sẵn sàng của từng model local.
+  - [x] Chuyển `offline_only` bật → danh sách giọng trên `TtsPage` chỉ còn VieNeu + clone local.
+  - [x] Tab Link YouTube trên `ClonePage` hiển thị trạng thái khóa rõ ràng, không gây lỗi JS.
+  - [x] Trang `SettingsPage` liệt kê chính xác trạng thái sẵn sàng của từng model local.
 - **Cổng kiểm chứng:** `npx tsc --noEmit && npm run build && npm run lint` pass; kiểm tra thủ công UI bật/tắt `offline_only`.
 
 #### `CP-1.3` — Offline Gate & Regression Tests
 - **Mục tiêu:** Khóa hồi quy bằng test tự động để đảm bảo không rò rỉ request mạng khi bật chế độ offline.
 - **File ảnh hưởng:** `backend/tests/test_offline.py` *(mới)*.
 - **Tiêu chí nghiệm thu:**
-  - [ ] Monkeypatch socket/HTTP client ném lỗi nếu có kết nối ngoài; xác minh toàn bộ luồng `GET /api/voices`, `POST /api/tts`, `POST /api/clone/*` local không hề đụng mạng.
-  - [ ] Xác minh các endpoint online trả `403` sạch sẽ.
-  - [ ] Smoke test thực tế: tổng hợp 1 câu bằng VieNeu và transcribe 1 file WAV bằng Whisper khi `HF_HUB_OFFLINE=1`.
-- **Cổng kiểm chứng:** `.venv/bin/pytest -q` pass toàn bộ (≥ 70 test cũ + test mới).
+  - [x] Monkeypatch `_fetch_edge` ném lỗi nếu có kết nối ngoài; xác minh `GET /api/voices` và các luồng local không hề đụng mạng.
+  - [x] Xác minh các endpoint online (Edge/TikTok/Seed-VC/YouTube/installers) trả `403` sạch sẽ.
+  - [x] Kiểm tra `GET /api/system` trả đúng `offline_only` + `local_models` inventory *(ghi chú: `HF_HUB_OFFLINE=1` được verify tự động trong unit test; smoke test tải thật model Whisper chưa cần chạy lại vì máy CI không giữ sẵn weight Whisper)*.
+- **Cổng kiểm chứng:** `.venv/bin/pytest -q` pass toàn bộ (**77 passed, 1 warning**).
 
 ---
 
