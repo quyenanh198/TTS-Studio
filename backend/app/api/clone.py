@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import CACHE_DIR
 from ..db import db
 from ..jobs import JobContext, jobs
-from ..services import clone, f5, ffmpeg, vieneu_tts, voices
+from ..services import asr, clone, f5, ffmpeg, vieneu_tts, voices, youtube
 from ..services.text import safe_filename
 
 router = APIRouter()
@@ -77,6 +78,79 @@ def vieneu_install() -> dict[str, Any]:
     return jobs.submit("vieneu_install", {"title": "Cài đặt VieNeu-TTS v3 Turbo (offline)"}, job)
 
 
+@router.get("/clone/youtube/status")
+def youtube_status() -> dict[str, Any]:
+    return youtube.status()
+
+
+@router.post("/clone/youtube/install")
+def youtube_install() -> dict[str, Any]:
+    active = [j for j in jobs.list(kind="ytdlp_install", limit=5) if j["status"] in ("queued", "running")]
+    if active:
+        return active[0]
+
+    def job(ctx: JobContext) -> dict[str, Any]:
+        youtube.install(ctx.progress, should_cancel=lambda: ctx.cancelled)
+        return youtube.status()
+
+    return jobs.submit("ytdlp_install", {"title": "Cài đặt / cập nhật yt-dlp"}, job)
+
+
+class YoutubeExtractBody(BaseModel):
+    url: str
+    start: float | str | None = None
+    duration: float = 8.0
+    separate_vocals: bool = False
+
+
+@router.post("/clone/youtube/extract")
+def youtube_extract(body: YoutubeExtractBody) -> dict[str, Any]:
+    try:
+        parsed = youtube.parse_youtube_url(body.url)
+        if body.start is not None and str(body.start).strip() != "":
+            start_sec = youtube.parse_timestamp(body.start)
+        else:
+            start_sec = parsed["start_sec"]
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not (youtube.MIN_DURATION <= body.duration <= youtube.MAX_DURATION):
+        raise HTTPException(
+            422,
+            f"Độ dài mẫu phải từ {int(youtube.MIN_DURATION)} đến {int(youtube.MAX_DURATION)} giây",
+        )
+    if not ffmpeg.is_available():
+        raise HTTPException(409, "FFmpeg chưa được cài (Cài đặt → Tải FFmpeg)")
+    if not youtube.ytdlp_installed():
+        raise HTTPException(409, "Chưa cài yt-dlp. Bấm 'Cài đặt yt-dlp' để tiếp tục.")
+    if body.separate_vocals and not asr.demucs_available():
+        raise HTTPException(409, "Chưa cài demucs. Bỏ chọn 'Tách nhạc nền' hoặc cài thêm demucs.")
+
+    def job(ctx: JobContext) -> dict[str, Any]:
+        res = youtube.extract_sample(
+            parsed["canonical_url"],
+            start_sec=start_sec,
+            duration_sec=body.duration,
+            separate_vocals=body.separate_vocals,
+            progress=ctx.progress,
+            should_cancel=lambda: ctx.cancelled,
+        )
+        res["url"] = f"/api/system/file?path={quote(res['path'])}"
+        return res
+
+    return jobs.submit(
+        "youtube_extract",
+        {
+            "title": f"Lấy mẫu YouTube ({parsed['video_id']})",
+            "url": parsed["canonical_url"],
+            "video_id": parsed["video_id"],
+            "start": round(start_sec, 2),
+            "duration": round(body.duration, 2),
+            "separate_vocals": body.separate_vocals,
+        },
+        job,
+    )
+
+
 @router.get("/clone/emotions")
 def emotions() -> list[dict[str, str]]:
     return [{"id": e, "label": lb} for e, lb in f5.EMOTIONS]
@@ -102,17 +176,33 @@ async def create_profile(
     base_voice: str | None = Form(None),
     engine: str = Form("seedvc"),
     ref_text: str = Form(""),
-    file: UploadFile = File(...),
+    youtube_clip_id: str | None = Form(None),
+    file: UploadFile | None = File(None),
 ) -> dict[str, Any]:
     if engine not in ("seedvc", "f5vi", "vieneu"):
         raise HTTPException(422, "engine phải là seedvc, f5vi hoặc vieneu")
+    clip_id = (youtube_clip_id or "").strip()
+    if file is None and not clip_id:
+        raise HTTPException(422, "Cần tải file audio hoặc lấy đoạn mẫu từ YouTube")
     if not ffmpeg.is_available():
         raise HTTPException(409, "FFmpeg chưa được cài (Cài đặt → Tải FFmpeg)")
-    ext = Path(file.filename or "ref.wav").suffix.lower() or ".wav"
-    dest = UPLOAD_DIR / f"{int(time.time())}_{safe_filename(Path(file.filename or 'ref').stem)}{ext}"
-    with open(dest, "wb") as f:
-        while chunk := await file.read(1 << 20):
-            f.write(chunk)
+
+    if clip_id:
+        try:
+            src_clip = youtube.get_clip_path(clip_id)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        dest = UPLOAD_DIR / f"{int(time.time())}_yt_{clip_id}.wav"
+        shutil.copyfile(src_clip, dest)
+    else:
+        assert file is not None
+        ext = Path(file.filename or "ref.wav").suffix.lower() or ".wav"
+        dest = UPLOAD_DIR / f"{int(time.time())}_{safe_filename(Path(file.filename or 'ref').stem)}{ext}"
+        with open(dest, "wb") as f:
+            while chunk := await file.read(1 << 20):
+                f.write(chunk)
     try:
         # ffmpeg loudnorm etc. is blocking — keep it off the event loop
         prof = await run_in_threadpool(clone.create_profile, name, gender, language, dest, notes, base_voice or None)

@@ -80,6 +80,7 @@ def system_info() -> dict[str, Any]:
             "seed_vc": _module_available("seed_vc"),
             "onnxruntime": _module_available("onnxruntime"),
             "vieneu": _module_available("vieneu"),
+            "yt_dlp": _module_available("yt_dlp"),
         },
         "logs_dir": str(DATA_DIR / "logs"),
         "session_log": str(errlog.session_log_path()) if errlog.session_log_path() else None,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cpu, Download, Loader2, Mic, Mic2, Play, Plus, Smile, Square, Trash2, Upload, Users } from 'lucide-react'
-import { api, type CloneStatus, type EmotionSample, type F5Status, type Job, type VieneuStatus, type VoiceProfile } from '../lib/api'
+import { Cpu, Download, Link2, Loader2, Mic, Mic2, Play, Plus, RefreshCw, Smile, Square, Trash2, Upload, Users } from 'lucide-react'
+import { api, type CloneStatus, type EmotionSample, type F5Status, type Job, type VieneuStatus, type VoiceProfile, type YoutubeClipResult, type YoutubeStatus } from '../lib/api'
 import { useJobs, selectJobsByKind } from '../store/jobs'
 import { toastError, toastOk } from '../store/ui'
 import { Alert, Card, EmptyState, Field, LangBadge, PageHeader, ProgressBar, Segmented, VoiceAvatar, fmtBytes } from '../components/ui'
@@ -216,6 +216,30 @@ function AudioInput({ a, maxSecs, disabled }: { a: ReturnType<typeof useAudioInp
   )
 }
 
+function formatMmSs(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+  return `${m}:${String(sec).padStart(2, '0')}`
+}
+
+function extractStartFromYoutubeUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim())
+    const t = u.searchParams.get('t') || u.searchParams.get('start')
+    if (!t) return null
+    if (/^\d+(?:\.\d+)?$/.test(t)) return formatMmSs(Number(t))
+    const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/i.exec(t)
+    if (!m || (!m[1] && !m[2] && !m[3])) return null
+    const secs = Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0)
+    return formatMmSs(secs)
+  } catch {
+    return null
+  }
+}
+
 function NewProfile({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = useState('')
   const [gender, setGender] = useState<'female' | 'male'>('female')
@@ -226,17 +250,129 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
   const audio = useAudioInput(25)
   const file = audio.file
 
+  const [source, setSource] = useState<'upload' | 'youtube'>('upload')
+  const [ytStatus, setYtStatus] = useState<YoutubeStatus | null>(null)
+  const [ytUrl, setYtUrl] = useState('')
+  const [ytStart, setYtStart] = useState('0:00')
+  const [ytDur, setYtDur] = useState(15)
+  const [ytDurTouched, setYtDurTouched] = useState(false)
+  const [ytSeparate, setYtSeparate] = useState(false)
+  const [ytClip, setYtClip] = useState<YoutubeClipResult | null>(null)
+  const [ytPlaying, setYtPlaying] = useState(false)
+  const ytAudioRef = useRef<HTMLAudioElement | null>(null)
+
+  const ytInstallJob = useJobs(selectJobsByKind('ytdlp_install'))[0]
+  const ytExtractJob = useJobs(selectJobsByKind('youtube_extract'))[0]
+  const ytInstalling = !!ytInstallJob && (ytInstallJob.status === 'running' || ytInstallJob.status === 'queued')
+  const ytExtracting = !!ytExtractJob && (ytExtractJob.status === 'running' || ytExtractJob.status === 'queued')
+
+  const refreshYt = () => { api.youtubeStatus().then(setYtStatus).catch(() => undefined) }
+  useEffect(() => { refreshYt() }, [])
+  useEffect(() => () => { ytAudioRef.current?.pause(); ytAudioRef.current = null }, [])
+
+  const prevYtInstall = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (prevYtInstall.current && prevYtInstall.current !== 'done' && ytInstallJob?.status === 'done') {
+      refreshYt()
+      toastOk('yt-dlp sẵn sàng')
+    }
+    prevYtInstall.current = ytInstallJob?.status
+  }, [ytInstallJob?.status])
+
+  const prevYtExtractId = useRef<string | undefined>(undefined)
+  const prevYtExtractStatus = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    const id = ytExtractJob?.id
+    const st = ytExtractJob?.status
+    if (
+      id &&
+      st === 'done' &&
+      ytExtractJob?.result &&
+      (prevYtExtractId.current !== id || prevYtExtractStatus.current !== 'done')
+    ) {
+      const clip = ytExtractJob.result as YoutubeClipResult
+      ytAudioRef.current?.pause()
+      setYtPlaying(false)
+      setYtClip(clip)
+      toastOk('Đã lấy đoạn mẫu từ YouTube', `${clip.duration.toFixed(1)}s`)
+    }
+    prevYtExtractId.current = id
+    prevYtExtractStatus.current = st
+  }, [ytExtractJob?.id, ytExtractJob?.status, ytExtractJob?.result])
+
+  const changeEngine = (next: Engine) => {
+    setEngine(next)
+    if (!ytDurTouched) {
+      setYtDur(next === 'vieneu' ? 8 : next === 'f5vi' ? 10 : 15)
+    }
+  }
+
+  const onYtUrlChange = (val: string) => {
+    setYtUrl(val)
+    setYtClip(null)
+    ytAudioRef.current?.pause()
+    setYtPlaying(false)
+    const parsedStart = extractStartFromYoutubeUrl(val)
+    if (parsedStart !== null) setYtStart(parsedStart)
+  }
+
+  const toggleYtPreview = async () => {
+    if (!ytClip) return
+    if (ytPlaying) {
+      ytAudioRef.current?.pause()
+      setYtPlaying(false)
+      return
+    }
+    ytAudioRef.current?.pause()
+    const a = new Audio(ytClip.url)
+    ytAudioRef.current = a
+    a.onended = () => setYtPlaying(false)
+    try {
+      await a.play()
+      setYtPlaying(true)
+    } catch (e) {
+      setYtPlaying(false)
+      toastError(e, 'Không phát được đoạn mẫu')
+    }
+  }
+
+  const extractYt = async () => {
+    if (!ytUrl.trim() || ytExtracting) return
+    setYtClip(null)
+    ytAudioRef.current?.pause()
+    setYtPlaying(false)
+    try {
+      await api.extractYoutube({
+        url: ytUrl.trim(),
+        start: ytStart.trim() || '0:00',
+        duration: ytDur,
+        separate_vocals: ytSeparate,
+      })
+    } catch (e) {
+      toastError(e, 'Không lấy được đoạn mẫu YouTube')
+    }
+  }
+
+  const hasSample = source === 'youtube' ? !!ytClip : !!file
+
   const submit = async () => {
-    if (!file || !name.trim()) return
+    if (!hasSample || !name.trim()) return
     setBusy(true)
     try {
       const fd = new FormData()
       const langOut = engine === 'f5vi' ? 'vi' : engine === 'vieneu' && language !== 'en' ? 'vi' : language
       fd.append('name', name.trim()); fd.append('gender', gender); fd.append('language', langOut)
-      fd.append('engine', engine); fd.append('ref_text', engine === 'f5vi' ? refText.trim() : ''); fd.append('file', file)
+      fd.append('engine', engine); fd.append('ref_text', engine === 'f5vi' ? refText.trim() : '')
+      if (source === 'youtube' && ytClip) {
+        fd.append('youtube_clip_id', ytClip.clip_id)
+      } else if (file) {
+        fd.append('file', file)
+      }
       await api.createProfile(fd)
       toastOk('Đã tạo voice profile', name.trim())
-      setName(''); audio.setFile(null); setRefText(''); onCreated()
+      ytAudioRef.current?.pause()
+      setYtPlaying(false)
+      setName(''); audio.setFile(null); setRefText(''); setYtClip(null); setYtUrl(''); onCreated()
     } catch (e) { toastError(e, 'Không tạo được profile') } finally { setBusy(false) }
   }
 
@@ -247,7 +383,7 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
           <Segmented
             ariaLabel="Engine"
             value={engine}
-            onChange={setEngine}
+            onChange={changeEngine}
             options={[
               { value: 'seedvc', label: 'Seed-VC · đa ngôn ngữ' },
               { value: 'f5vi', label: 'F5-TTS Việt · cảm xúc' },
@@ -271,28 +407,133 @@ function NewProfile({ onCreated }: { onCreated: () => void }) {
         <Field
           label={engine === 'f5vi' ? 'Mẫu giọng kể chuyện (3–12 giây)' : engine === 'vieneu' ? 'Mẫu giọng (3–8 giây)' : 'Mẫu giọng (10–25 giây)'}
           help={
-            engine === 'f5vi'
-              ? 'Nói tiếng Việt rõ ràng, giọng trung tính. Mẫu dài sẽ tự cắt còn 12 giây.'
-              : engine === 'vieneu'
-                ? 'Chỉ cần 3–8 giây nói rõ, không cần nhập lời thoại mẫu — tự động khử nhiễu.'
-                : 'Một người nói, không nhạc nền. File dài sẽ tự cắt còn 25 giây đầu.'
+            source === 'youtube'
+              ? 'Dán link từ nút Share YouTube (tự điền mốc thời gian ?t=). Chỉ dùng cho video của bạn hoặc nguồn có phép sử dụng.'
+              : engine === 'f5vi'
+                ? 'Nói tiếng Việt rõ ràng, giọng trung tính. Mẫu dài sẽ tự cắt còn 12 giây.'
+                : engine === 'vieneu'
+                  ? 'Chỉ cần 3–8 giây nói rõ, không cần nhập lời thoại mẫu — tự động khử nhiễu.'
+                  : 'Một người nói, không nhạc nền. File dài sẽ tự cắt còn 25 giây đầu.'
           }
         >
-          {engine === 'f5vi' && (
-            <div className="subcard mb-2 text-xs leading-relaxed">
-              <span className="text-fg-muted">Bấm Ghi âm và đọc câu này:</span>
-              <div className="mt-1 font-medium text-fg">“{SCRIPTS.neutral}”</div>
-              <button className="chip mt-1.5" onClick={() => setRefText(SCRIPTS.neutral)}>Dùng câu này làm lời thoại</button>
+          <div className="mb-2.5">
+            <Segmented
+              ariaLabel="Nguồn mẫu giọng"
+              value={source}
+              onChange={setSource}
+              options={[
+                { value: 'upload', label: 'Tải file / Ghi âm' },
+                { value: 'youtube', label: 'Link YouTube' },
+              ]}
+            />
+          </div>
+
+          {source === 'upload' ? (
+            <>
+              {engine === 'f5vi' && (
+                <div className="subcard mb-2 text-xs leading-relaxed">
+                  <span className="text-fg-muted">Bấm Ghi âm và đọc câu này:</span>
+                  <div className="mt-1 font-medium text-fg">“{SCRIPTS.neutral}”</div>
+                  <button className="chip mt-1.5" onClick={() => setRefText(SCRIPTS.neutral)}>Dùng câu này làm lời thoại</button>
+                </div>
+              )}
+              <AudioInput a={audio} maxSecs={engine === 'f5vi' ? 12 : engine === 'vieneu' ? 10 : 25} />
+            </>
+          ) : (
+            <div className="subcard flex flex-col gap-2.5">
+              {ytStatus && !ytStatus.installed && (
+                <Alert kind="warning">
+                  <div className="flex flex-col gap-2">
+                    <span>{ytStatus.message}</span>
+                    <div>
+                      <button className="btn-primary btn-sm" disabled={ytInstalling} onClick={() => api.installYtdlp().catch((e) => toastError(e))}>
+                        {ytInstalling ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} Cài đặt yt-dlp (~3 MB)
+                      </button>
+                    </div>
+                  </div>
+                </Alert>
+              )}
+              {ytInstallJob && ytInstallJob.status !== 'done' && (
+                <ProgressBar value={ytInstallJob.progress} label={ytInstallJob.message} status={ytInstallJob.status} />
+              )}
+              <input
+                className="input"
+                type="url"
+                placeholder="Dán link Share YouTube (vd: https://youtu.be/...?t=30)"
+                aria-label="Link YouTube"
+                value={ytUrl}
+                onChange={(e) => onYtUrlChange(e.target.value)}
+              />
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="Bắt đầu (mm:ss hoặc giây)">
+                  <input className="input" value={ytStart} onChange={(e) => setYtStart(e.target.value)} placeholder="0:00" aria-label="Mốc bắt đầu" />
+                </Field>
+                <Field label="Độ dài (3–30 giây)">
+                  <input
+                    className="input"
+                    type="number"
+                    min={3}
+                    max={30}
+                    step={1}
+                    value={ytDur}
+                    aria-label="Độ dài mẫu"
+                    onChange={(e) => { setYtDurTouched(true); setYtDur(Number(e.target.value)) }}
+                  />
+                </Field>
+              </div>
+              <label className={`flex items-center gap-2 text-xs ${ytStatus?.demucs ? '' : 'text-fg-muted'}`} title={ytStatus?.demucs ? '' : 'Cần cài demucs'}>
+                <input type="checkbox" checked={ytSeparate} disabled={!ytStatus?.demucs} onChange={(e) => setYtSeparate(e.target.checked)} />
+                Tách nhạc nền (demucs)
+                {ytStatus && !ytStatus.demucs && <span className="tag tag-muted">chưa cài demucs</span>}
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  className="btn-outline"
+                  disabled={!ytUrl.trim() || ytExtracting || !ytStatus?.installed}
+                  onClick={extractYt}
+                >
+                  {ytExtracting ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />} Lấy đoạn mẫu
+                </button>
+                {ytStatus?.installed && (
+                  <button
+                    className="btn-ghost btn-sm"
+                    disabled={ytInstalling}
+                    onClick={() => api.installYtdlp().catch((e) => toastError(e))}
+                    title={ytStatus.version ? `yt-dlp ${ytStatus.version}` : 'Cập nhật yt-dlp'}
+                  >
+                    <RefreshCw size={12} className={ytInstalling ? 'animate-spin' : ''} /> Cập nhật yt-dlp
+                  </button>
+                )}
+              </div>
+              {ytExtractJob && (ytExtractJob.status === 'running' || ytExtractJob.status === 'queued') && (
+                <ProgressBar value={ytExtractJob.progress} label={ytExtractJob.message} status={ytExtractJob.status} />
+              )}
+              {ytExtractJob && ytExtractJob.status === 'error' && (
+                <Alert kind="danger">{ytExtractJob.message || ytExtractJob.error}</Alert>
+              )}
+              {ytClip && (
+                <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-line bg-surface p-2.5 text-xs">
+                  <button className="chip chip-primary" onClick={toggleYtPreview} aria-pressed={ytPlaying}>
+                    {ytPlaying ? <Square size={11} /> : <Play size={11} />} {ytPlaying ? 'Dừng' : 'Nghe thử'}
+                  </button>
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg" title={ytClip.title || ytClip.video_id}>
+                    {ytClip.title || ytClip.video_id}
+                  </span>
+                  <span className="text-fg-muted tabular-nums">{ytClip.duration.toFixed(1)}s</span>
+                  {!name.trim() && ytClip.title && (
+                    <button className="chip" onClick={() => setName(ytClip.title.slice(0, 40))}>Dùng tên video</button>
+                  )}
+                </div>
+              )}
             </div>
           )}
-          <AudioInput a={audio} maxSecs={engine === 'f5vi' ? 12 : engine === 'vieneu' ? 10 : 25} />
         </Field>
         {engine === 'f5vi' && (
-          <Field label="Lời thoại trong mẫu (nên nhập chính xác)" help="F5-TTS cần đúng lời của đoạn ghi âm. Nếu tải file của riêng bạn, hãy gõ lại lời; để trống thì app tự nhận dạng bằng Whisper (tải ~460 MB lần đầu, có thể sai vài từ).">
+          <Field label="Lời thoại trong mẫu (nên nhập chính xác)" help="F5-TTS cần đúng lời của đoạn ghi âm. Nếu tải file hoặc lấy clip YouTube, hãy gõ lại lời; để trống thì app tự nhận dạng bằng Whisper (tải ~460 MB lần đầu, có thể sai vài từ).">
             <textarea className="input min-h-[64px]" placeholder="vd: xin chào, hôm nay tôi sẽ kể cho các bạn nghe một câu chuyện." value={refText} onChange={(e) => setRefText(e.target.value)} />
           </Field>
         )}
-        <button className="btn-primary" onClick={submit} disabled={busy || !file || !name.trim()}>
+        <button className="btn-primary" onClick={submit} disabled={busy || !hasSample || !name.trim()}>
           {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Tạo profile
         </button>
       </div>
