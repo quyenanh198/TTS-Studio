@@ -39,6 +39,8 @@ export interface Settings {
   asr_device: string
   vc_device: string
   vc_steps: number
+  vieneu_backend: 'auto' | 'onnx' | 'pytorch'
+  vieneu_precision: 'fp32' | 'int8'
   concurrency: number
   language_ui: string
 }
@@ -46,12 +48,13 @@ export interface Settings {
 export interface Voice {
   id: string
   name: string
-  provider: 'edge' | 'tiktok' | 'clone'
+  provider: 'edge' | 'tiktok' | 'vieneu' | 'clone'
   locale: string
   lang: string
   gender: 'female' | 'male' | 'unknown'
   hot?: boolean
-  engine?: string // clone voices: 'seedvc' | 'f5vi'
+  engine?: string // clone voices: 'seedvc' | 'f5vi' | 'vieneu'
+  description?: string
 }
 
 export interface Chapter {
@@ -83,7 +86,7 @@ export interface VoiceProfile {
   gender: 'female' | 'male'
   language: string
   ref_path: string
-  engine: 'seedvc' | 'f5vi' | string
+  engine: 'seedvc' | 'f5vi' | 'vieneu' | string
   base_voice: string | null
   notes: string
   created_at: string
@@ -104,6 +107,22 @@ export interface F5Status {
   license: string
   message: string
   torch: { installed: boolean; version: string | null; cuda: boolean; device_name: string | null }
+}
+
+export interface VieneuStatus {
+  installed: boolean
+  models_ready: boolean
+  backend: 'onnx' | 'pytorch' | string
+  recommended_backend: 'onnx' | 'pytorch' | string
+  configured_backend: 'auto' | 'onnx' | 'pytorch' | string
+  precision: 'fp32' | 'int8' | string
+  device: string
+  nvidia: { present: boolean; cuda_driver: number | null; name: string | null; cuda_supported: boolean }
+  torch: { installed: boolean; version: string | null; cuda: boolean; device_name: string | null }
+  pytorch_ready: boolean
+  onnx_ready: boolean
+  license: string
+  message: string
 }
 
 const BASE = ''
@@ -199,6 +218,8 @@ export const api = {
     req<Job>(`/api/clone/profiles/${id}/preview`, json({ lang, emotion })),
   f5Status: () => req<F5Status>('/api/clone/f5/status'),
   installF5: () => req<Job>('/api/clone/f5/install', { method: 'POST' }),
+  vieneuStatus: () => req<VieneuStatus>('/api/clone/vieneu/status'),
+  installVieneu: () => req<Job>('/api/clone/vieneu/install', { method: 'POST' }),
   emotions: () => req<{ id: string; label: string }[]>('/api/clone/emotions'),
   addSample: (id: string, fd: FormData) => req<EmotionSample>(`/api/clone/profiles/${id}/samples`, { method: 'POST', body: fd }),
   deleteSample: (id: string, emotion: string) =>

@@ -17,10 +17,11 @@ const MAIN = new Set(['vi', 'en', 'zh', 'ja', 'ko'])
 const PROVIDER_CHIPS: { id: string; label: string }[] = [
   { id: 'all', label: 'Mọi nguồn' },
   { id: 'edge', label: 'Edge Neural' },
+  { id: 'vieneu', label: 'VieNeu (Offline)' },
   { id: 'tiktok', label: 'TikTok' },
   { id: 'clone', label: 'Giọng clone' },
 ]
-const PROVIDER_LABEL: Record<string, string> = { edge: 'Edge TTS', tiktok: 'TikTok', clone: 'Clone' }
+const PROVIDER_LABEL: Record<string, string> = { edge: 'Edge TTS', vieneu: 'VieNeu v3', tiktok: 'TikTok', clone: 'Clone' }
 
 export default function VoicePicker({ value, onChange, compact = false }: { value: string; onChange: (id: string, voice: Voice | null) => void; compact?: boolean }) {
   const [voices, setVoices] = useState<Voice[] | null>(null)
@@ -76,7 +77,7 @@ export default function VoicePicker({ value, onChange, compact = false }: { valu
     return all.filter((v) => {
       if (provider !== 'all' && v.provider !== provider) return false
       if (lang !== 'all' && (lang === 'other' ? MAIN.has(v.lang) : v.lang !== lang)) return false
-      if (qq && !`${v.name} ${v.id} ${v.locale}`.toLowerCase().includes(qq)) return false
+      if (qq && !`${v.name} ${v.id} ${v.locale} ${v.description ?? ''}`.toLowerCase().includes(qq)) return false
       return true
     })
   }, [all, lang, provider, q])
@@ -232,7 +233,7 @@ const VoiceRow = memo(function VoiceRow({ v, active, focusable, playing, loading
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
           <LangBadge lang={v.lang} />
-          <span className="truncate">{v.locale} · {PROVIDER_LABEL[v.provider]} · {v.gender === 'female' ? 'Nữ' : v.gender === 'male' ? 'Nam' : '—'}</span>
+          <span className="truncate">{v.locale} · {PROVIDER_LABEL[v.provider]} · {v.description ?? (v.gender === 'female' ? 'Nữ' : v.gender === 'male' ? 'Nam' : '—')}</span>
         </div>
       </div>
       {/* Mouse affordance only (tabIndex -1): keyboard users press P or use "Nghe thử giọng đã chọn". */}
