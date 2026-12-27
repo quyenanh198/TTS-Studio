@@ -134,6 +134,17 @@ powershell -ExecutionPolicy Bypass -File scripts\installer.ps1    # → dist\TTS
 
 ---
 
+## Lộ trình phát triển (Roadmap)
+
+Hướng phát triển **TTS-Studio** thành **Local Voice & Cloning Research Lab** chạy 100% offline — xem đánh giá khả thi, yêu cầu phần cứng và chi tiết kỹ thuật tại [docs/ROADMAP.md](docs/ROADMAP.md).
+
+1. **Giai đoạn 1 — Offline-first Core:** Công tắc `Offline-only` tắt Edge/TikTok/YouTube, chạy hoàn toàn local.
+2. **Giai đoạn 2 — Voice & G2P Lab:** Soi phoneme `sea-g2p`, chỉnh `text_overrides`/IPA/`math_mode` và thử nghiệm tham số sampling/seed + waveform.
+3. **Giai đoạn 3 — Clone Benchmark Studio:** Tự động chấm điểm Cosine Similarity (`speaker_encoder.onnx` 192-d), WER/CER (`faster-whisper`), RTF và so sánh A/B.
+4. **Giai đoạn 4 — Dataset Curation & LoRA Studio:** Tự cắt clip 3–15 s từ audio dài/YouTube, xuất `train.parquet`, train LoRA cho VieNeu v3 Turbo (live loss & `acc_cb0`) và A/B với zero-shot clone.
+
+---
+
 ## Ghi chú kỹ thuật, bảo mật & bản quyền
 
 - **VieNeu-TTS v3 Turbo:**
