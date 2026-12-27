@@ -39,6 +39,8 @@ def test_backend_selection_nvidia_and_overrides(monkeypatch):
     monkeypatch.setattr(clone, "torch_info", lambda: {"installed": False, "version": None, "cuda": False, "device_name": None, "mps": False})
     monkeypatch.setattr(procs, "run_hidden", lambda *a, **k: SimpleNamespace(stdout="RTX 3060\n"))
     monkeypatch.setattr(vieneu_tts, "pytorch_deps_installed", lambda: False)
+    monkeypatch.setattr(vieneu_tts, "vieneu_installed", lambda: False)
+    monkeypatch.setattr(vieneu_tts, "models_ready", lambda *a, **k: False)
     settings.update({"vieneu_backend": "auto"})
 
     info = vieneu_tts.nvidia_info()
