@@ -136,12 +136,12 @@ powershell -ExecutionPolicy Bypass -File scripts\installer.ps1    # → dist\TTS
 
 ## Lộ trình phát triển (Roadmap)
 
-Hướng phát triển **TTS-Studio** thành **Local Voice & Cloning Research Lab** chạy 100% offline — xem đánh giá khả thi, yêu cầu phần cứng và chi tiết kỹ thuật tại [docs/ROADMAP.md](docs/ROADMAP.md).
+Hướng phát triển **TTS-Studio** thành **Local Voice & Cloning Research Lab** chạy 100% offline — xem bảng theo dõi **15 checkpoints (`CP-1.1` → `CP-4.4`)**, đặc tả API/schema SQLite, tiêu chí nghiệm thu, cổng kiểm chứng, cấu hình phần cứng và bảng rủi ro tại [docs/ROADMAP.md](docs/ROADMAP.md).
 
-1. **Giai đoạn 1 — Offline-first Core:** Công tắc `Offline-only` tắt Edge/TikTok/YouTube, chạy hoàn toàn local.
-2. **Giai đoạn 2 — Voice & G2P Lab:** Soi phoneme `sea-g2p`, chỉnh `text_overrides`/IPA/`math_mode` và thử nghiệm tham số sampling/seed + waveform.
-3. **Giai đoạn 3 — Clone Benchmark Studio:** Tự động chấm điểm Cosine Similarity (`speaker_encoder.onnx` 192-d), WER/CER (`faster-whisper`), RTF và so sánh A/B.
-4. **Giai đoạn 4 — Dataset Curation & LoRA Studio:** Tự cắt clip 3–15 s từ audio dài/YouTube, xuất `train.parquet`, train LoRA cho VieNeu v3 Turbo (live loss & `acc_cb0`) và A/B với zero-shot clone.
+1. **Giai đoạn 1 — Offline-first Core (`CP-1.1`–`CP-1.3`):** Công tắc `Offline-only`, backend network guard, lọc catalog giọng local và test chặn rò rỉ mạng.
+2. **Giai đoạn 2 — Voice & G2P Lab (`CP-2.1`–`CP-2.4`):** Soi phoneme `sea-g2p`, từ điển phát âm (`text_overrides`/IPA), sampling/seed synth và so sánh 2 waveform A/B.
+3. **Giai đoạn 3 — Clone Benchmark Studio (`CP-3.1`–`CP-3.4`):** Auto-eval local (Cosine Sim 192-d ONNX, WER/CER Whisper, RTF), SQLite `experiments`, Blind Listening (MOS) và xuất CSV/JSON.
+4. **Giai đoạn 4 — Dataset Curation & LoRA Studio (`CP-4.1`–`CP-4.4`):** Tự cắt clip 3–15 s + `metadata.csv`, xuất `train.parquet`, train LoRA (live loss & `acc_cb0`), merge `make_voice` và A/B Zero-shot vs LoRA.
 
 ---
 
