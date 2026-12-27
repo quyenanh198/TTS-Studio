@@ -124,3 +124,112 @@ def test_extract_sample_runs_safe_ytdlp_and_produces_48k_wav(tmp_path: Path, mon
         assert w.getframerate() == 48000 and w.getnchannels() == 1
     # Work temp dir should be cleaned up
     assert not any(p.name.startswith(".work_") for p in tmp_path.iterdir())
+
+
+def test_api_youtube_status_extract_and_profile(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.db import db
+    from app.jobs import jobs
+    from app.main import app
+    from app.services import clone
+
+    client = TestClient(app)
+
+    rs = client.get("/api/clone/youtube/status")
+    assert rs.status_code == 200
+    for k in ("installed", "version", "ffmpeg", "demucs", "message"):
+        assert k in rs.json()
+
+    rsys = client.get("/api/system")
+    assert rsys.status_code == 200
+    assert "yt_dlp" in rsys.json()["modules"]
+
+    # Reject non-YouTube URL & invalid duration
+    assert client.post("/api/clone/youtube/extract", json={"url": "https://example.com/a"}).status_code == 422
+    assert (
+        client.post(
+            "/api/clone/youtube/extract",
+            json={"url": "https://youtu.be/dQw4w9WgXcQ", "duration": 99},
+        ).status_code
+        == 422
+    )
+
+    # Not installed -> 409
+    monkeypatch.setattr(ffmpeg, "is_available", lambda: True)
+    monkeypatch.setattr(youtube, "ytdlp_installed", lambda: False)
+    assert (
+        client.post(
+            "/api/clone/youtube/extract",
+            json={"url": "https://youtu.be/dQw4w9WgXcQ?t=45", "duration": 8},
+        ).status_code
+        == 409
+    )
+
+    # Installed -> submits youtube_extract job with start auto-filled from ?t=45
+    monkeypatch.setattr(youtube, "ytdlp_installed", lambda: True)
+    submitted: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        jobs,
+        "submit",
+        lambda kind, params, fn: (
+            submitted.append((kind, params))
+            or {"id": "jyt", "kind": kind, "status": "queued", "params": params}
+        ),
+    )
+    rext = client.post(
+        "/api/clone/youtube/extract",
+        json={"url": "https://youtu.be/dQw4w9WgXcQ?t=45", "duration": 8},
+    )
+    assert rext.status_code == 200
+    assert submitted[-1][0] == "youtube_extract"
+    assert submitted[-1][1]["start"] == 45.0
+    assert submitted[-1][1]["duration"] == 8.0
+
+    # Profile creation validation & youtube_clip_id path
+    monkeypatch.setattr(youtube, "YOUTUBE_CACHE_DIR", tmp_path)
+    clip = tmp_path / "abcdef012345.wav"
+    clip.write_bytes(b"RIFFfake")
+    store: dict[str, dict] = {}
+    monkeypatch.setattr(
+        clone,
+        "create_profile",
+        lambda name, gender, language, dest, notes, base_voice: (
+            store.__setitem__(
+                "pyt",
+                {
+                    "id": "pyt",
+                    "name": name,
+                    "gender": gender,
+                    "language": language,
+                    "ref_path": str(tmp_path / "ref.wav"),
+                    "engine": "seedvc",
+                    "base_voice": base_voice,
+                    "notes": notes,
+                    "created_at": "2026-12-26T00:00:00",
+                },
+            )
+            or store["pyt"]
+        ),
+    )
+    monkeypatch.setattr(db, "update_profile", lambda pid, **kw: store[pid].update(kw))
+    monkeypatch.setattr(db, "get_profile", lambda pid: store.get(pid))
+
+    # Missing both file and youtube_clip_id -> 422
+    assert client.post("/api/clone/profiles", data={"name": "NoSrc", "engine": "vieneu"}).status_code == 422
+    # Bad clip ID -> 422
+    assert (
+        client.post(
+            "/api/clone/profiles",
+            data={"name": "Bad", "engine": "vieneu", "youtube_clip_id": "../x"},
+        ).status_code
+        == 422
+    )
+    # Valid clip ID -> 200 with engine="vieneu"
+    ok = client.post(
+        "/api/clone/profiles",
+        data={"name": "YT Voice", "engine": "vieneu", "language": "vi", "youtube_clip_id": "abcdef012345"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["engine"] == "vieneu"
+
