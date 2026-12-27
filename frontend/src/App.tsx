@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, AudioWaveform, FileAudio, History, Mic2, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { AudioLines, AudioWaveform, FileAudio, FlaskConical, History, Mic2, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useJobs, selectActiveJobs } from './store/jobs'
 import { useTransfer } from './store/transfer'
 import { useUi } from './store/ui'
@@ -7,15 +7,17 @@ import { ToastHost } from './components/ui'
 import TtsPage from './pages/TtsPage'
 import TranscriptPage from './pages/TranscriptPage'
 import ClonePage from './pages/ClonePage'
+import LabPage from './pages/LabPage'
 import SettingsPage from './pages/SettingsPage'
 import HistoryPage from './pages/HistoryPage'
 
-type Page = 'tts' | 'transcript' | 'clone' | 'history' | 'settings'
+type Page = 'tts' | 'transcript' | 'clone' | 'lab' | 'history' | 'settings'
 
 const NAV: { id: Page; label: string; icon: typeof AudioLines; hint: string }[] = [
   { id: 'tts', label: 'Tạo giọng nói', icon: AudioLines, hint: 'Văn bản, ebook → audio' },
   { id: 'transcript', label: 'Phụ đề / Transcript', icon: FileAudio, hint: 'Audio → SRT, LRC' },
   { id: 'clone', label: 'Clone giọng', icon: Mic2, hint: 'Giọng của bạn, mọi ngôn ngữ' },
+  { id: 'lab', label: 'Voice Lab', icon: FlaskConical, hint: 'G2P · Sampling · A/B' },
   { id: 'history', label: 'Lịch sử', icon: History, hint: 'Job & kết quả' },
 ]
 
@@ -35,12 +37,12 @@ export default function App() {
     setNavigate((p) => setPage(p as Page))
   }, [load, connect, setNavigate])
 
-  // Keyboard: Ctrl+1..5 switch pages
+  // Keyboard: Ctrl+1..6 switch pages
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey) return
       const idx = Number(e.key) - 1
-      const all: Page[] = ['tts', 'transcript', 'clone', 'history', 'settings']
+      const all: Page[] = ['tts', 'transcript', 'clone', 'lab', 'history', 'settings']
       if (idx >= 0 && idx < all.length) {
         e.preventDefault()
         setPage(all[idx])
@@ -119,6 +121,7 @@ export default function App() {
         <div hidden={page !== 'tts'}><TtsPage active={page === 'tts'} /></div>
         <div hidden={page !== 'transcript'}><TranscriptPage /></div>
         <div hidden={page !== 'clone'}><ClonePage /></div>
+        <div hidden={page !== 'lab'}><LabPage /></div>
         <div hidden={page !== 'history'}><HistoryPage /></div>
         <div hidden={page !== 'settings'}><SettingsPage /></div>
       </main>

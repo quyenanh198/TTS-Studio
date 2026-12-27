@@ -30,10 +30,10 @@ Tài liệu này là đặc tả kỹ thuật và bảng theo dõi **checkpoints
 | `CP-1.1` | Phase 1 | Offline Settings & Backend Network Guard | 1 ngày | CPU | [x] Hoàn tất |
 | `CP-1.2` | Phase 1 | Offline Voice Catalog & Frontend UX | 1 ngày | CPU | [x] Hoàn tất |
 | `CP-1.3` | Phase 1 | Offline Gate & Regression Tests | 0.5–1 ngày | CPU | [x] Hoàn tất |
-| `CP-2.1` | Phase 2 | G2P & Phoneme Inspector (Backend + Từ điển) | 1.5 ngày | CPU | [ ] Chưa bắt đầu |
-| `CP-2.2` | Phase 2 | Sampling & Seed Synth Lab (Backend + Peaks) | 1.5 ngày | CPU ONNX / NVIDIA CUDA | [ ] Chưa bắt đầu |
-| `CP-2.3` | Phase 2 | `LabPage.tsx` UI & So sánh Waveform A/B | 1.5 ngày | CPU | [ ] Chưa bắt đầu |
-| `CP-2.4` | Phase 2 | Verification Gate Giai đoạn 2 | 0.5 ngày | CPU | [ ] Chưa bắt đầu |
+| `CP-2.1` | Phase 2 | G2P & Phoneme Inspector (Backend + Từ điển) | 1.5 ngày | CPU | [x] Hoàn tất |
+| `CP-2.2` | Phase 2 | Sampling & Seed Synth Lab (Backend + Peaks) | 1.5 ngày | CPU ONNX / NVIDIA CUDA | [x] Hoàn tất |
+| `CP-2.3` | Phase 2 | `LabPage.tsx` UI & So sánh Waveform A/B | 1.5 ngày | CPU | [x] Hoàn tất |
+| `CP-2.4` | Phase 2 | Verification Gate Giai đoạn 2 | 0.5 ngày | CPU | [x] Hoàn tất |
 | `CP-3.1` | Phase 3 | Auto-Eval Local Metrics Engine (192-d Sim, WER/CER, RTF) | 2 ngày | CPU ONNX / GPU tùy chọn | [ ] Chưa bắt đầu |
 | `CP-3.2` | Phase 3 | SQLite Experiments Schema & Batch Runner | 1.5 ngày | CPU ONNX / GPU tùy chọn | [ ] Chưa bắt đầu |
 | `CP-3.3` | Phase 3 | A/B Matrix UI, Blind Listening (MOS) & Export CSV/JSON | 1.5–2 ngày | CPU | [ ] Chưa bắt đầu |

@@ -533,3 +533,88 @@ def synth_batch_clone(texts: list[str], profile: dict[str, Any], outs: list[Path
         else:
             wavs = [m.infer(t, voice=voice_dict) for t in texts]
     return [_write_wav(w, p, SAMPLE_RATE) for w, p in zip(wavs, outs, strict=True)]
+
+
+def synth_lab(
+    text: str,
+    out: Path,
+    *,
+    voice_id: str | None = None,
+    profile: dict[str, Any] | None = None,
+    temperature: float = 0.8,
+    top_k: int = 25,
+    top_p: float = 0.95,
+    repetition_penalty: float = 1.2,
+    seed: int | None = None,
+    denoise: bool = True,
+    use_ref_codes: bool = True,
+    text_overrides: dict[str, str] | None = None,
+    phoneme_dict: dict[str, str] | None = None,
+    math_mode: bool = False,
+) -> dict[str, Any]:
+    """Experimental single-utterance synthesis exposing full VieNeu v3 Turbo sampling controls."""
+    import random
+    import time
+
+    import numpy as np
+
+    seed_used = int(seed) if seed is not None else random.randint(1, 2_147_483_647)
+
+    if profile is not None:
+        if denoise:
+            voice_arg: Any = prepare_profile_ref(profile["id"], Path(profile["ref_path"]), denoise=True)
+        else:
+            # Do not overwrite the default denoised cache when testing denoise=False.
+            with _infer_lock:
+                m_enc = _get()
+                emb, codes = m_enc.encode_reference(str(profile["ref_path"]), denoise=False)
+            voice_arg = {
+                "speaker_emb": np.asarray(emb, dtype=np.float32),
+                "codes": np.asarray(codes, dtype=np.int64),
+            }
+    else:
+        voice_arg = resolve_preset_name(voice_id or "vieneu:ngoc-huyen")
+
+    with _infer_lock:
+        m = _get()
+        random.seed(seed_used)
+        np.random.seed(seed_used % (2**32 - 1))
+        torch_mod = sys.modules.get("torch")
+        if torch_mod is not None:
+            try:
+                torch_mod.manual_seed(seed_used)
+                if torch_mod.cuda.is_available():
+                    torch_mod.cuda.manual_seed_all(seed_used)
+            except Exception:  # noqa: BLE001
+                pass
+        t0 = time.perf_counter()
+        wav = m.infer(
+            text,
+            voice=voice_arg,
+            denoise=denoise,
+            use_ref_codes=use_ref_codes,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            repetition_penalty=repetition_penalty,
+            phoneme_dict=phoneme_dict or None,
+            text_overrides=text_overrides or None,
+            math_mode=math_mode,
+        )
+        elapsed_sec = time.perf_counter() - t0
+        backend_used = str(getattr(m, "backend", resolve_backend()))
+
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    _write_wav(arr, out, SAMPLE_RATE)
+    duration_sec = len(arr) / float(SAMPLE_RATE)
+    rtf = round(elapsed_sec / max(duration_sec, 1e-3), 4)
+    return {
+        "path": str(out),
+        "sample_rate": SAMPLE_RATE,
+        "duration_sec": round(duration_sec, 3),
+        "elapsed_ms": round(elapsed_sec * 1000),
+        "rtf": rtf,
+        "backend_used": backend_used,
+        "seed_used": seed_used,
+    }
+

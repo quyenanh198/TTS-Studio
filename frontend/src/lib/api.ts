@@ -255,6 +255,64 @@ export const api = {
   addSample: (id: string, fd: FormData) => req<EmotionSample>(`/api/clone/profiles/${id}/samples`, { method: 'POST', body: fd }),
   deleteSample: (id: string, emotion: string) =>
     req<{ ok: boolean }>(`/api/clone/profiles/${id}/samples/${emotion}`, { method: 'DELETE' }),
+
+  // ---- Voice & G2P Lab (Phase 2) ----
+  getPronunciationDict: () => req<PronunciationDict>('/api/lab/pronunciation-dict'),
+  savePronunciationDict: (body: PronunciationDict) =>
+    req<PronunciationDict>('/api/lab/pronunciation-dict', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  labG2p: (body: { text: string; text_overrides?: Record<string, string>; phoneme_dict?: Record<string, string>; math_mode?: boolean; use_saved_dict?: boolean }) =>
+    req<G2pResult>('/api/lab/g2p', json(body)),
+  labSynth: (body: LabSynthRequest) => req<LabSynthResult>('/api/lab/synth', json(body)),
+}
+
+export interface PronunciationDict {
+  text_overrides: Record<string, string>
+  phoneme_dict: Record<string, string>
+}
+
+export interface G2pToken {
+  word: string
+  phoneme: string
+  overridden: boolean
+  warning: string | null
+}
+
+export interface G2pResult {
+  original_text: string
+  normalized_text: string
+  phonemes: string
+  tokens: G2pToken[]
+  warnings: string[]
+}
+
+export interface LabSynthRequest {
+  text: string
+  voice_id?: string | null
+  profile_id?: string | null
+  temperature: number
+  top_k: number
+  top_p: number
+  repetition_penalty: number
+  seed?: number | null
+  denoise: boolean
+  use_ref_codes: boolean
+  math_mode: boolean
+  use_saved_dict?: boolean
+  text_overrides?: Record<string, string>
+  phoneme_dict?: Record<string, string>
+}
+
+export interface LabSynthResult {
+  clip_id: string
+  path: string
+  audio_url: string
+  sample_rate: number
+  duration_sec: number
+  elapsed_ms: number
+  rtf: number
+  backend_used: string
+  seed_used: number
+  peaks: number[]
 }
 
 export interface SynthesizeRequest {
